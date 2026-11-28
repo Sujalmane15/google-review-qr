@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import { useRouter } from "next/navigation";
+import React, { useState, useEffect } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   Lock,
@@ -16,14 +16,24 @@ import {
   Eye,
   EyeOff,
   Phone,
-  Sparkles,
   QrCode,
   ArrowLeft,
+  Sparkles,
+  KeyRound,
 } from "lucide-react";
 
 export default function LoginForm() {
   const router = useRouter();
-  const [authMode, setAuthMode] = useState<"admin" | "client_login" | "client_register">("admin");
+  const searchParams = useSearchParams();
+
+  // Default to client_login so visitors on phone aren't greeted by Admin Master Password
+  const initialMode = searchParams.get("mode") === "admin"
+    ? "admin"
+    : searchParams.get("mode") === "register"
+    ? "client_register"
+    : "client_login";
+
+  const [authMode, setAuthMode] = useState<"admin" | "client_login" | "client_register">(initialMode);
 
   // Form Fields
   const [email, setEmail] = useState("");
@@ -36,6 +46,29 @@ export default function LoginForm() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const mode = searchParams.get("mode");
+    if (mode === "admin") setAuthMode("admin");
+    else if (mode === "register") setAuthMode("client_register");
+    else if (mode === "client") setAuthMode("client_login");
+  }, [searchParams]);
+
+  const handleQuickDemoFill = (type: "client" | "kartik" | "admin") => {
+    setError(null);
+    if (type === "admin") {
+      setAuthMode("admin");
+      setPassword("admin123");
+    } else if (type === "kartik") {
+      setAuthMode("client_login");
+      setEmail("kartik@restaurant.com");
+      setPassword("kartik123");
+    } else {
+      setAuthMode("client_login");
+      setEmail("client@rmsolution.com");
+      setPassword("client123");
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,11 +97,11 @@ export default function LoginForm() {
           return;
         }
 
-        setSuccess("Account registered successfully! Redirecting to dashboard...");
+        setSuccess("Account created successfully! Redirecting to dashboard...");
         setTimeout(() => {
           router.push("/dashboard");
           router.refresh();
-        }, 1000);
+        }, 800);
         return;
       }
 
@@ -87,25 +120,28 @@ export default function LoginForm() {
       const data = await res.json();
 
       if (!res.ok) {
-        setError(data.error || "Authentication failed. Please verify credentials.");
+        setError(data.error || "Invalid credentials. Please verify and try again.");
         setLoading(false);
         return;
       }
 
-      router.push("/dashboard");
-      router.refresh();
+      setSuccess("Logged in successfully! Redirecting...");
+      setTimeout(() => {
+        router.push("/dashboard");
+        router.refresh();
+      }, 500);
     } catch {
-      setError("Network error. Please verify connection and try again.");
+      setError("Network error. Please verify your connection and try again.");
       setLoading(false);
     }
   };
 
   return (
     <main className="min-h-screen w-full bg-gradient-to-b from-slate-100 via-slate-50 to-slate-100 flex items-center justify-center p-3 sm:p-6 lg:p-10">
-      {/* Outer Card: Single-column on mobile, Dual-column wide card on desktop */}
+      {/* Outer Card: Sleek mobile app card on phones, Wide dual-column card on desktop */}
       <div className="w-full max-w-md md:max-w-4xl bg-white rounded-2xl sm:rounded-3xl border border-slate-200/90 shadow-xl overflow-hidden flex flex-col md:flex-row transition-all">
         
-        {/* Left Side: Desktop Branding & Features (Hidden on small phones, visible on md+) */}
+        {/* Left Side: Desktop Branding & Features (Hidden on mobile phones, visible on md+) */}
         <div className="hidden md:flex md:w-5/12 bg-slate-900 text-white p-8 lg:p-10 flex-col justify-between relative overflow-hidden">
           {/* Subtle Ambient Glow */}
           <div className="absolute top-0 right-0 w-64 h-64 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
@@ -117,7 +153,7 @@ export default function LoginForm() {
               className="inline-flex items-center gap-2 text-xs font-semibold text-slate-300 hover:text-white transition mb-8 group"
             >
               <ArrowLeft className="w-4 h-4 group-hover:-translate-x-0.5 transition-transform" />
-              <span>Back to Home</span>
+              <span>Back to Business Directory</span>
             </Link>
 
             <div className="flex items-center gap-3 mb-6">
@@ -127,61 +163,86 @@ export default function LoginForm() {
               <div>
                 <span className="font-bold tracking-tight text-white text-lg">RMSolution</span>
                 <span className="block text-[11px] text-emerald-400 uppercase tracking-widest font-semibold">
-                  Review & QR Platform
+                  Client & Review Portal
                 </span>
               </div>
             </div>
 
             <h2 className="text-xl lg:text-2xl font-bold text-white leading-snug mb-3">
-              Universal Business Review & Reputation Engine
+              Manage Your Business Google Review QR Codes
             </h2>
             <p className="text-slate-400 text-xs lg:text-sm leading-relaxed mb-6">
-              Generate dynamic QR codes for 1-tap Google reviews, smart AI-assisted review suggestions, and isolated industry profiles.
+              Create an account or sign in to register your businesses, get production-ready review QR codes, and enable smart AI review suggestions.
             </p>
 
             <div className="space-y-3 pt-4 border-t border-slate-800">
               <div className="flex items-start gap-2.5 text-xs text-slate-300">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                <span>Multi-industry: IT, Healthcare, Hospitality, Retail, and more.</span>
+                <span>Private Client Dashboard: Only you see your businesses.</span>
               </div>
               <div className="flex items-start gap-2.5 text-xs text-slate-300">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                <span>Independent Client Dashboards with strict account isolation.</span>
+                <span>Multi-Industry: Hotels, IT, Hospitals, Restaurants, Shops.</span>
               </div>
               <div className="flex items-start gap-2.5 text-xs text-slate-300">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                <span>AI suggestion drafting with zero fake reviews or hallucinated tags.</span>
+                <span>Instant QR download in high-res PNG and SVG formats.</span>
               </div>
             </div>
           </div>
 
-          <div className="relative z-10 mt-8 pt-4 border-t border-slate-800/80 text-[11px] text-slate-500 flex items-center justify-between">
-            <span>© RMSolution Platform</span>
-            <span className="text-emerald-400 font-medium">Production Ready</span>
+          {/* Quick Demo Helper for Testing */}
+          <div className="relative z-10 mt-8 pt-4 border-t border-slate-800/80">
+            <span className="block text-[11px] uppercase tracking-wider text-slate-400 mb-2 font-semibold">
+              Quick Test Autofill:
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => handleQuickDemoFill("kartik")}
+                className="px-2.5 py-1 text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg transition"
+              >
+                Kartik Restaurant
+              </button>
+              <button
+                type="button"
+                onClick={() => handleQuickDemoFill("client")}
+                className="px-2.5 py-1 text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg transition"
+              >
+                RMSolution Client
+              </button>
+              <button
+                type="button"
+                onClick={() => handleQuickDemoFill("admin")}
+                className="px-2.5 py-1 text-[11px] bg-slate-800 hover:bg-slate-700 text-emerald-400 rounded-lg transition"
+              >
+                Admin Master
+              </button>
+            </div>
           </div>
         </div>
 
         {/* Right Side / Mobile Main Form */}
-        <div className="w-full md:w-7/12 p-5 sm:p-8 lg:p-10 flex flex-col justify-between">
+        <div className="w-full md:w-7/12 p-4 sm:p-8 lg:p-10 flex flex-col justify-between">
           <div>
-            {/* Top Bar for Mobile Phone: Back link and Logo */}
-            <div className="flex md:hidden items-center justify-between mb-4 pb-2 border-b border-slate-100">
+            {/* Mobile Top Navigation & Brand Header */}
+            <div className="flex md:hidden items-center justify-between mb-4 pb-3 border-b border-slate-100">
               <Link
                 href="/"
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 transition py-1"
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-slate-900 transition py-1"
               >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Back</span>
+                <ArrowLeft className="w-4 h-4" />
+                <span>Home</span>
               </Link>
-              <div className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                <span className="text-xs font-bold text-slate-800 tracking-tight">RMSolution QR</span>
+              <div className="flex items-center gap-1.5 bg-slate-900 text-white px-2.5 py-1 rounded-xl shadow-xs">
+                <QrCode className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="text-xs font-extrabold tracking-tight">RMSolution QR</span>
               </div>
             </div>
 
-            {/* Portal Title & Icon */}
-            <div className="text-center sm:text-left mb-5">
-              <div className="inline-flex w-10 h-10 sm:w-12 sm:h-12 bg-slate-900 text-white rounded-xl sm:rounded-2xl items-center justify-center mb-2.5 shadow-sm">
+            {/* Portal Title & Subtitle */}
+            <div className="text-center sm:text-left mb-4 sm:mb-6">
+              <div className="inline-flex w-10 h-10 sm:w-12 sm:h-12 bg-slate-900 text-white rounded-xl sm:rounded-2xl items-center justify-center mb-2 shadow-sm">
                 {authMode === "client_register" ? (
                   <UserPlus className="w-5 h-5 text-emerald-400" />
                 ) : authMode === "admin" ? (
@@ -191,89 +252,93 @@ export default function LoginForm() {
                 )}
               </div>
               <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
-                {authMode === "admin"
-                  ? "Admin Master Portal"
-                  : authMode === "client_login"
-                  ? "Client Portal Sign In"
-                  : "Register New Client"}
+                {authMode === "client_login"
+                  ? "Client Sign In / Login"
+                  : authMode === "client_register"
+                  ? "Create New Client Account"
+                  : "Admin Master Portal"}
               </h1>
               <p className="text-slate-500 text-xs sm:text-sm mt-1">
-                {authMode === "admin"
-                  ? "Universal category controls, audit logs, and global system administration."
-                  : authMode === "client_login"
-                  ? "Access your business profiles, manage QR codes, and view live review analytics."
-                  : "Create an account to register your businesses and generate review QR codes."}
+                {authMode === "client_login"
+                  ? "अपने रजिस्टर्ड ईमेल और पासवर्ड से लॉगिन करें और अपना बिज़नेस QR मैनेज करें।"
+                  : authMode === "client_register"
+                  ? "नया क्लाइंट अकाउंट बनाएं (सिर्फ 1 मिनट में) और अपना बिज़नेस जोड़ें।"
+                  : "Global multi-industry business administration & category management."}
               </p>
             </div>
 
-            {/* Responsive Tab Selector with Touch-Optimized Buttons */}
-            <div className="grid grid-cols-3 bg-slate-100 p-1 rounded-xl mb-5 gap-1 border border-slate-200/60 touch-manipulation">
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthMode("admin");
-                  setError(null);
-                }}
-                className={`py-2 px-1 text-center font-bold text-xs rounded-lg transition-all flex items-center justify-center gap-1.5 min-h-[40px] ${
-                  authMode === "admin"
-                    ? "bg-white text-slate-900 shadow-sm"
-                    : "text-slate-500 hover:text-slate-900 hover:bg-slate-200/50"
-                }`}
-              >
-                <Shield className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                <span className="truncate">Admin</span>
-              </button>
+            {/* Mobile-First Segment Tabs: Client Login vs New Client vs Admin */}
+            <div className="bg-slate-100 p-1 rounded-xl mb-4 border border-slate-200/70 touch-manipulation">
+              <div className="grid grid-cols-2 gap-1 mb-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode("client_login");
+                    setError(null);
+                  }}
+                  className={`py-2 px-2 text-center font-bold text-xs sm:text-sm rounded-lg transition-all flex items-center justify-center gap-1.5 min-h-[42px] ${
+                    authMode === "client_login"
+                      ? "bg-white text-slate-900 shadow-sm border border-slate-200/50"
+                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-200/60"
+                  }`}
+                >
+                  <User className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>Client Login</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthMode("client_login");
-                  setError(null);
-                }}
-                className={`py-2 px-1 text-center font-bold text-xs rounded-lg transition-all flex items-center justify-center gap-1.5 min-h-[40px] ${
-                  authMode === "client_login"
-                    ? "bg-white text-slate-900 shadow-sm"
-                    : "text-slate-500 hover:text-slate-900 hover:bg-slate-200/50"
-                }`}
-              >
-                <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                <span className="truncate">Client Sign In</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode("client_register");
+                    setError(null);
+                  }}
+                  className={`py-2 px-2 text-center font-bold text-xs sm:text-sm rounded-lg transition-all flex items-center justify-center gap-1.5 min-h-[42px] ${
+                    authMode === "client_register"
+                      ? "bg-white text-slate-900 shadow-sm border border-slate-200/50"
+                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-200/60"
+                  }`}
+                >
+                  <UserPlus className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>New Client (Sign Up)</span>
+                </button>
+              </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthMode("client_register");
-                  setError(null);
-                }}
-                className={`py-2 px-1 text-center font-bold text-xs rounded-lg transition-all flex items-center justify-center gap-1.5 min-h-[40px] ${
-                  authMode === "client_register"
-                    ? "bg-white text-slate-900 shadow-sm"
-                    : "text-slate-500 hover:text-slate-900 hover:bg-slate-200/50"
-                }`}
-              >
-                <UserPlus className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                <span className="truncate">New Client</span>
-              </button>
+              {/* Small discrete admin pill switch */}
+              <div className="text-center pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode(authMode === "admin" ? "client_login" : "admin");
+                    setError(null);
+                  }}
+                  className={`text-[11px] font-semibold px-2 py-0.5 rounded transition ${
+                    authMode === "admin"
+                      ? "bg-slate-900 text-white"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  {authMode === "admin" ? "← Back to Client Sign In" : "⚙️ Switch to Admin Master"}
+                </button>
+              </div>
             </div>
 
             {/* Error & Success Feedback Alerts */}
             {error && (
-              <div className="mb-4 p-3 sm:p-3.5 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2.5 text-xs text-red-700 animate-fadeIn">
+              <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2.5 text-xs text-red-700 animate-fadeIn">
                 <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-                <span className="leading-relaxed">{error}</span>
+                <span className="leading-relaxed font-medium">{error}</span>
               </div>
             )}
 
             {success && (
-              <div className="mb-4 p-3 sm:p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl flex items-start gap-2.5 text-xs text-emerald-800 animate-fadeIn">
+              <div className="mb-4 p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-start gap-2.5 text-xs text-emerald-800 animate-fadeIn">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                <span className="leading-relaxed">{success}</span>
+                <span className="leading-relaxed font-medium">{success}</span>
               </div>
             )}
 
             {/* Form */}
-            <form onSubmit={handleSubmit} className="space-y-3.5 sm:space-y-4">
+            <form onSubmit={handleSubmit} className="space-y-3 sm:space-y-4">
               {authMode === "client_register" && (
                 <>
                   <div>
@@ -286,24 +351,24 @@ export default function LoginForm() {
                         required
                         value={name}
                         onChange={(e) => setName(e.target.value)}
-                        placeholder="e.g. Kartik Patil"
+                        placeholder="उदा. Kartik Patil"
                         className="w-full px-3.5 py-2.5 pl-10 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition"
                       />
                       <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-3">
                     <div>
                       <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                        Company Name
+                        Business / Company Name
                       </label>
                       <div className="relative">
                         <input
                           type="text"
                           value={companyName}
                           onChange={(e) => setCompanyName(e.target.value)}
-                          placeholder="e.g. Kartik Restaurant"
+                          placeholder="उदा. Kartik Restaurant & Bar"
                           className="w-full px-3.5 py-2.5 pl-10 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition"
                         />
                         <Building className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
@@ -312,14 +377,14 @@ export default function LoginForm() {
 
                     <div>
                       <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                        Phone Number
+                        Phone Number (Optional)
                       </label>
                       <div className="relative">
                         <input
                           type="tel"
                           value={phone}
                           onChange={(e) => setPhone(e.target.value)}
-                          placeholder="e.g. +91 98765 43210"
+                          placeholder="उदा. 9876543210"
                           className="w-full px-3.5 py-2.5 pl-10 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition"
                         />
                         <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
@@ -332,7 +397,7 @@ export default function LoginForm() {
               {authMode !== "admin" && (
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                    Client Email *
+                    Client Email Address *
                   </label>
                   <div className="relative">
                     <input
@@ -340,7 +405,7 @@ export default function LoginForm() {
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="name@business.com"
+                      placeholder="उदा. kartik@restaurant.com"
                       autoComplete="email"
                       className="w-full px-3.5 py-2.5 pl-10 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition"
                     />
@@ -350,9 +415,14 @@ export default function LoginForm() {
               )}
 
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                  {authMode === "admin" ? "Admin Master Password *" : "Password *"}
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                    {authMode === "admin" ? "Admin Master Password *" : "Password *"}
+                  </label>
+                  {authMode === "client_register" && (
+                    <span className="text-[11px] text-slate-400">Min 6 characters</span>
+                  )}
+                </div>
                 <div className="relative">
                   <input
                     type={showPassword ? "text" : "password"}
@@ -384,16 +454,16 @@ export default function LoginForm() {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full mt-3 flex items-center justify-center gap-2 py-3.5 px-4 bg-slate-900 text-white font-bold text-sm sm:text-base rounded-xl hover:bg-slate-800 transition active:scale-95 disabled:opacity-50 shadow-md touch-manipulation min-h-[46px]"
+                className="w-full mt-3 flex items-center justify-center gap-2 py-3.5 px-4 bg-slate-900 text-white font-extrabold text-sm sm:text-base rounded-xl hover:bg-slate-800 transition active:scale-95 disabled:opacity-50 shadow-md touch-manipulation min-h-[48px]"
               >
                 {loading ? (
                   <>
                     <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    <span>Processing...</span>
+                    <span>कृपया प्रतीक्षा करें...</span>
                   </>
                 ) : authMode === "client_register" ? (
                   <>
-                    <span>Create Client Account</span>
+                    <span>नया अकाउंट बनाएं (Register)</span>
                     <ArrowRight className="w-4 h-4" />
                   </>
                 ) : authMode === "admin" ? (
@@ -403,20 +473,53 @@ export default function LoginForm() {
                   </>
                 ) : (
                   <>
-                    <span>Sign In to Client Portal</span>
+                    <span>क्लाइंट लॉगिन करें (Sign In)</span>
                     <ArrowRight className="w-4 h-4" />
                   </>
                 )}
               </button>
             </form>
+
+            {/* Quick Helper for Mobile Users */}
+            <div className="md:hidden mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+              {authMode === "client_login" ? (
+                <>
+                  <span>नया बिज़नेस जोड़ना है?</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode("client_register");
+                      setError(null);
+                    }}
+                    className="font-bold text-emerald-600 hover:text-emerald-700 underline"
+                  >
+                    New Client बनाएं →
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span>पहले से अकाउंट है?</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode("client_login");
+                      setError(null);
+                    }}
+                    className="font-bold text-emerald-600 hover:text-emerald-700 underline"
+                  >
+                    यहाँ लॉगिन करें →
+                  </button>
+                </>
+              )}
+            </div>
           </div>
 
           {/* Footer note */}
-          <div className="mt-6 pt-4 border-t border-slate-100 text-center text-xs text-slate-400">
+          <div className="mt-5 pt-3 border-t border-slate-100 text-center text-[11px] text-slate-400">
             {authMode === "admin" ? (
               <span>Admin access: full control over global categories, clients, and platform settings.</span>
             ) : (
-              <span>Your account data and businesses are strictly isolated and private.</span>
+              <span>आपका क्लाइंट अकाउंट और बिज़नेस डेटा पूरी तरह सुरक्षित व प्राइवेट है।</span>
             )}
           </div>
         </div>
