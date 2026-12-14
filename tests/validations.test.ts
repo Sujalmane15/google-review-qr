@@ -3,6 +3,8 @@ import {
   GoogleReviewUrlSchema,
   BusinessInputSchema,
   ReviewSuggestionSchema,
+  StrongPasswordSchema,
+  ClientRegisterSchema,
   validatePublicAppUrl,
 } from "@/lib/validations";
 
@@ -114,6 +116,52 @@ describe("Validations & Security", () => {
       expect(res.isValid).toBe(true);
       expect(res.normalizedUrl).toBe("https://my-rmqr-app.vercel.app");
       expect(res.isLocalhost).toBe(false);
+    });
+  });
+
+  describe("StrongPasswordSchema & ClientRegisterSchema", () => {
+    it("should reject weak passwords that violate security rules", () => {
+      const weakPasswords = [
+        "123456",
+        "password",
+        "admin123",
+        "Short1!",
+        "nouppercase1!",
+        "NOLOWERCASE1!",
+        "NoNumberHere!",
+        "NoSpecialChar123",
+      ];
+      weakPasswords.forEach((pw) => {
+        const res = StrongPasswordSchema.safeParse(pw);
+        expect(res.success).toBe(false);
+      });
+    });
+
+    it("should accept strong passwords meeting all rules", () => {
+      const strongPasswords = ["Secure@2026", "Kartik#99Bar", "RM_Solution!88"];
+      strongPasswords.forEach((pw) => {
+        const res = StrongPasswordSchema.safeParse(pw);
+        expect(res.success).toBe(true);
+      });
+    });
+
+    it("should enforce strong passwords on client registration", () => {
+      const weakReg = ClientRegisterSchema.safeParse({
+        name: "Test Client",
+        email: "Test@Example.com",
+        password: "password123",
+      });
+      expect(weakReg.success).toBe(false);
+
+      const validReg = ClientRegisterSchema.safeParse({
+        name: "Test Client",
+        email: "Test@Example.com",
+        password: "Password@2026",
+      });
+      expect(validReg.success).toBe(true);
+      if (validReg.success) {
+        expect(validReg.data.email).toBe("test@example.com");
+      }
     });
   });
 });

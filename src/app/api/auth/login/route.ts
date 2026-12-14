@@ -16,71 +16,86 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const email = body.email ? String(body.email).trim().toLowerCase() : undefined;
-    const password = body.password ? String(body.password) : "";
+    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : undefined;
+    const password = typeof body.password === "string" ? body.password : "";
 
-    if (!password) {
-      return NextResponse.json({ error: "Password is required" }, { status: 400 });
+    if (!password || password.length > 128) {
+      return NextResponse.json({ error: "Valid password is required" }, { status: 400 });
     }
 
     const storage = getStorage();
 
-    // 1. If email is provided, check user credentials
+    // 1. If email is provided, verify the actual persisted user record
     if (email) {
       const user = await storage.getUserByEmail(email);
 
-      // If user is admin or email starts with admin
-      if (email.startsWith("admin@") || user?.role === "admin") {
-        const isAdminPass = await verifyAdminPassword(password);
-        if (isAdminPass) {
-          const response = NextResponse.json({
-            success: true,
-            role: "admin",
-            user: {
-              id: user?.id || "user-admin-default",
-              email: email,
-              name: user?.name || "RMSolution Admin",
-              role: "admin",
-            },
-          });
-          return await setAuthCookie(response, {
-            userId: user?.id || "user-admin-default",
-            email: email,
-            name: user?.name || "RMSolution Admin",
-            role: "admin",
-          });
-        }
+      if (!user) {
+        // Timing-safe dummy compare to prevent user enumeration attacks
+        await bcrypt.compare(password, "$2b$12$exQec3nmzaEGwBSQtlQTVe12kOJl4SDrjJrLPOCG3fxdma/SCCwQW");
+        return NextResponse.json(
+          { error: "Invalid email or password", remainingAttempts: rateCheck.remainingAttempts },
+          { status: 401 }
+        );
       }
 
-      // Check standard client credentials
-      if (user) {
-        let isValid = false;
-        if (user.passwordHash) {
-          isValid = await bcrypt.compare(password, user.passwordHash);
-        } else {
-          // Pre-seeded test accounts can accept any non-empty password or match email
-          isValid = password.length >= 6;
-        }
+      // If persisted user is an admin, allow either env ADMIN_PASSWORD or their bcrypt passwordHash
+      if (user.role === "admin") {
+        const isEnvAdminPass = await verifyAdminPassword(password).catch(() => false);
+        const isHashValid = user.passwordHash ? await bcrypt.compare(password, user.passwordHash) : false;
 
-        if (isValid) {
+        if (isEnvAdminPass || isHashValid) {
           const response = NextResponse.json({
             success: true,
-            role: user.role,
+            role: "admin",
             user: {
               id: user.id,
               email: user.email,
               name: user.name,
-              role: user.role,
-              companyName: user.companyName,
+              role: "admin",
             },
           });
           return await setAuthCookie(response, {
             userId: user.id,
             email: user.email,
             name: user.name,
-            role: user.role,
+            role: "admin",
           });
         }
+
+        return NextResponse.json(
+          { error: "Invalid email or password", remainingAttempts: rateCheck.remainingAttempts },
+          { status: 401 }
+        );
+      }
+
+      // Standard client authentication requires a valid stored passwordHash
+      if (!user.passwordHash) {
+        return NextResponse.json(
+          { error: "Invalid email or password", remainingAttempts: rateCheck.remainingAttempts },
+          { status: 401 }
+        );
+      }
+
+      const isValid = await bcrypt.compare(password, user.passwordHash);
+
+      if (isValid) {
+        const response = NextResponse.json({
+          success: true,
+          role: user.role,
+          user: {
+            id: user.id,
+            email: user.email,
+            name: user.name,
+            role: user.role,
+            companyName: user.companyName,
+          },
+        });
+        return await setAuthCookie(response, {
+          userId: user.id,
+          email: user.email,
+          name: user.name,
+          role: user.role,
+        });
       }
 
       return NextResponse.json(

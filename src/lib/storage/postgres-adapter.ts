@@ -134,6 +134,11 @@ export class PostgresStorageAdapter implements StorageAdapter {
       ALTER TABLE businesses ADD COLUMN IF NOT EXISTS is_platform_provider BOOLEAN DEFAULT FALSE;
       ALTER TABLE subcategories ADD COLUMN IF NOT EXISTS review_question TEXT;
       ALTER TABLE business_categories ADD COLUMN IF NOT EXISTS review_question TEXT;
+
+      -- Update legacy seed users with strong hashes if password_hash was null
+      UPDATE users SET password_hash = '$2b$12$exQec3nmzaEGwBSQtlQTVe12kOJl4SDrjJrLPOCG3fxdma/SCCwQW' WHERE email = 'kartik@restaurant.com' AND password_hash IS NULL;
+      UPDATE users SET password_hash = '$2b$12$WP8CoFmlVTsLo5BGWshQTuPSsNNzF6C89gQO1FyIfAqdB9VjZ4lZm' WHERE email = 'client@rmsolution.com' AND password_hash IS NULL;
+      UPDATE users SET password_hash = '$2b$12$ZkuBmwREUPv3HmBiKzCJkOb6Ng/WZccI/nF6y3PKzt2ugUy3LQyUa' WHERE email = 'admin@rmsolution.com' AND password_hash IS NULL;
     `;
 
     await this.pool.query(query);
@@ -526,7 +531,7 @@ export class PostgresStorageAdapter implements StorageAdapter {
     // Check ownership if client
     if (userRole === "client" && data.id) {
       const existing = await this.pool.query("SELECT client_id FROM businesses WHERE id = $1", [data.id]);
-      if (existing.rows.length > 0 && existing.rows[0].client_id && existing.rows[0].client_id !== userId) {
+      if (existing.rows.length > 0 && existing.rows[0].client_id !== userId) {
         throw new Error("Unauthorized: You do not have permission to modify this business.");
       }
     }
@@ -627,7 +632,7 @@ export class PostgresStorageAdapter implements StorageAdapter {
     await this.init();
     if (userRole === "client") {
       const existing = await this.pool.query("SELECT client_id FROM businesses WHERE id = $1", [id]);
-      if (existing.rows.length > 0 && existing.rows[0].client_id && existing.rows[0].client_id !== userId) {
+      if (existing.rows.length > 0 && existing.rows[0].client_id !== userId) {
         throw new Error("Unauthorized: You do not have permission to delete this business.");
       }
     }

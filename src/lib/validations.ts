@@ -125,10 +125,27 @@ export const ClientLoginSchema = z.object({
   password: z.string().min(6, "Password must be at least 6 characters"),
 });
 
+export const StrongPasswordSchema = z
+  .string()
+  .min(8, "Password must be at least 8 characters long")
+  .max(128, "Password cannot exceed 128 characters")
+  .refine((val) => /[A-Z]/.test(val), {
+    message: "Password must contain at least one uppercase letter (A-Z)",
+  })
+  .refine((val) => /[a-z]/.test(val), {
+    message: "Password must contain at least one lowercase letter (a-z)",
+  })
+  .refine((val) => /[0-9]/.test(val), {
+    message: "Password must contain at least one number (0-9)",
+  })
+  .refine((val) => /[^A-Za-z0-9]/.test(val), {
+    message: "Password must contain at least one special character (@, #, $, %, etc.)",
+  });
+
 export const ClientRegisterSchema = z.object({
   name: z.string().trim().min(2, "Full name must be at least 2 characters").max(80),
-  email: z.string().email("Valid email address is required"),
-  password: z.string().min(6, "Password must be at least 6 characters"),
+  email: z.string().trim().email("Valid email address is required").toLowerCase(),
+  password: StrongPasswordSchema,
   companyName: z.string().trim().max(100).optional().or(z.literal("")),
   phone: z.string().trim().max(20).optional().or(z.literal("")),
 });

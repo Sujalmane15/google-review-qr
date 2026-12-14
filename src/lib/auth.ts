@@ -1,5 +1,6 @@
 import { SignJWT, jwtVerify } from "jose";
 import bcrypt from "bcryptjs";
+import crypto from "crypto";
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 import { AuthSession, UserRole } from "@/types";
@@ -21,11 +22,21 @@ function getSecretKey(): Uint8Array {
   return new TextEncoder().encode(secret);
 }
 
+function timingSafeEqualStrings(a: string, b: string): boolean {
+  const hashA = crypto.createHash("sha256").update(a).digest();
+  const hashB = crypto.createHash("sha256").update(b).digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
 /**
  * Verifies the provided admin password.
  * In production, ADMIN_PASSWORD must be configured and cannot be default 'admin123'.
  */
 export async function verifyAdminPassword(inputPassword: string): Promise<boolean> {
+  if (!inputPassword || typeof inputPassword !== "string") {
+    return false;
+  }
+
   const isProduction = process.env.NODE_ENV === "production";
 
   // Strict check: 'admin123' is strictly forbidden in production
@@ -40,7 +51,7 @@ export async function verifyAdminPassword(inputPassword: string): Promise<boolea
       throw new Error("ADMIN_PASSWORD must be set in production environment variables.");
     }
     // Local dev fallback default
-    return inputPassword === "admin123";
+    return timingSafeEqualStrings(inputPassword, "admin123");
   }
 
   if (isProduction && configuredPassword === "admin123") {
@@ -52,7 +63,7 @@ export async function verifyAdminPassword(inputPassword: string): Promise<boolea
     return bcrypt.compare(inputPassword, configuredPassword);
   }
 
-  return inputPassword === configuredPassword;
+  return timingSafeEqualStrings(inputPassword, configuredPassword);
 }
 
 /**
@@ -82,13 +93,19 @@ export async function createAuthToken(session: {
 export async function verifyAuthToken(token: string): Promise<AuthSession | null> {
   try {
     const { payload } = await jwtVerify(token, getSecretKey());
-    if (!payload.role) return null;
+    if (
+      !payload.userId ||
+      typeof payload.userId !== "string" ||
+      (payload.role !== "admin" && payload.role !== "client")
+    ) {
+      return null;
+    }
 
     return {
-      userId: (payload.userId as string) || "user-admin-default",
-      email: (payload.email as string) || (payload.role === "admin" ? "admin@rmsolution.com" : ""),
-      name: (payload.name as string) || (payload.role === "admin" ? "RMSolution Admin" : "Client User"),
-      role: (payload.role as UserRole) || "admin",
+      userId: payload.userId,
+      email: typeof payload.email === "string" ? payload.email : "",
+      name: typeof payload.name === "string" ? payload.name : "User",
+      role: payload.role,
       issuedAt: payload.iat || Math.floor(Date.now() / 1000),
       expiresAt: payload.exp || Math.floor(Date.now() / 1000) + 7 * 86400,
     };

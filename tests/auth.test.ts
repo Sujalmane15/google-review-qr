@@ -1,7 +1,9 @@
 import { describe, it, expect } from "vitest";
+import { SignJWT } from "jose";
 import {
   createAdminToken,
   verifyAdminToken,
+  verifyAuthToken,
   checkLoginRateLimit,
 } from "@/lib/auth";
 
@@ -25,6 +27,25 @@ describe("Admin Authentication & Security", () => {
   it("should reject invalid token formats", async () => {
     const isValid = await verifyAdminToken("not.a.valid.jwt");
     expect(isValid).toBe(false);
+  });
+
+  it("should reject JWT tokens missing userId or with invalid role", async () => {
+    const secret = new TextEncoder().encode("default-dev-secret-key-change-in-production-123456");
+    const missingUserIdToken = await new SignJWT({ role: "admin" })
+      .setProtectedHeader({ alg: "HS256" })
+      .setIssuedAt()
+      .setExpirationTime("1h")
+      .sign(secret);
+
+    expect(await verifyAuthToken(missingUserIdToken)).toBeNull();
+
+    const invalidRoleToken = await new SignJWT({ userId: "u-1", role: "superhacker" })
+      .setProtectedHeader({ alg: "HS256" })
+      .setIssuedAt()
+      .setExpirationTime("1h")
+      .sign(secret);
+
+    expect(await verifyAuthToken(invalidRoleToken)).toBeNull();
   });
 
   it("should enforce rate limiting on consecutive attempts", () => {

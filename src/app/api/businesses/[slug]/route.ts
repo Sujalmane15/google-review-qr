@@ -102,7 +102,7 @@ export async function DELETE(
     }
 
     // Role-based ownership check
-    if (session.role === "client" && target.clientId && target.clientId !== session.userId) {
+    if (session.role === "client" && target.clientId !== session.userId) {
       return NextResponse.json(
         { error: "Forbidden: You do not have permission to delete this business." },
         { status: 403 }

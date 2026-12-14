@@ -10,8 +10,9 @@ export async function POST(req: NextRequest) {
     const validation = ClientRegisterSchema.safeParse(body);
 
     if (!validation.success) {
+      const firstError = validation.error.errors[0]?.message || "Invalid registration data";
       return NextResponse.json(
-        { error: "Invalid registration data", details: validation.error.format() },
+        { error: firstError, details: validation.error.format() },
         { status: 400 }
       );
     }
@@ -28,7 +29,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const passwordHash = await bcrypt.hash(password, 10);
+    // High security: 12 salt rounds for bcrypt
+    const passwordHash = await bcrypt.hash(password, 12);
     const user = await storage.upsertUser({
       name,
       email,

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isAuthenticated } from "@/lib/auth";
+import { getSession, isAuthenticated } from "@/lib/auth";
 import { getStorage } from "@/lib/storage";
 import { CategoryInputSchema } from "@/lib/validations";
 
@@ -23,9 +23,12 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const authed = await isAuthenticated(req);
-  if (!authed) {
+  const session = await getSession(req);
+  if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (session.role !== "admin") {
+    return NextResponse.json({ error: "Forbidden: Admin privileges required." }, { status: 403 });
   }
 
   try {

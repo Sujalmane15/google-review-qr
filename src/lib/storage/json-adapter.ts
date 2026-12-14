@@ -24,6 +24,7 @@ export const SEED_USERS: User[] = [
     name: "RMSolution Admin",
     role: "admin",
     companyName: "RMSolution Tech",
+    passwordHash: "$2b$12$ZkuBmwREUPv3HmBiKzCJkOb6Ng/WZccI/nF6y3PKzt2ugUy3LQyUa", // Admin@RMSolution2026!
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   },
@@ -33,6 +34,7 @@ export const SEED_USERS: User[] = [
     name: "RMSolution Tech Client",
     role: "client",
     companyName: "RMSolution Tech",
+    passwordHash: "$2b$12$WP8CoFmlVTsLo5BGWshQTuPSsNNzF6C89gQO1FyIfAqdB9VjZ4lZm", // RMSolution@2026!
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   },
@@ -42,6 +44,7 @@ export const SEED_USERS: User[] = [
     name: "Kartik Restaurant & Bar Owner",
     role: "client",
     companyName: "Kartik Restaurant & Bar",
+    passwordHash: "$2b$12$exQec3nmzaEGwBSQtlQTVe12kOJl4SDrjJrLPOCG3fxdma/SCCwQW", // Kartik@2026!
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   },
@@ -233,16 +236,44 @@ export class JsonStorageAdapter implements StorageAdapter {
   // ==========================================
   private async readAllUsers(): Promise<User[]> {
     await this.init();
+    let list: User[] = [];
     if (this.useMemoryFallback) {
-      return Array.from(memoryUsers.values());
+      list = Array.from(memoryUsers.values());
+    } else {
+      try {
+        const content = await fs.readFile(this.usersFilePath, "utf-8");
+        list = JSON.parse(content) as User[];
+      } catch {
+        list = Array.from(memoryUsers.values());
+      }
     }
-    try {
-      const content = await fs.readFile(this.usersFilePath, "utf-8");
-      const list = JSON.parse(content) as User[];
-      return list.length > 0 ? list : SEED_USERS;
-    } catch {
-      return Array.from(memoryUsers.values());
+
+    if (!list || list.length === 0) {
+      list = [...SEED_USERS];
+      await this.writeUsersAtomic(list);
+      return list;
     }
+
+    // Safe migration: Ensure seed users always have their strong bcrypt password hashes
+    let modified = false;
+    for (const seed of SEED_USERS) {
+      const idx = list.findIndex((u) => u.email.toLowerCase() === seed.email.toLowerCase());
+      if (idx >= 0) {
+        if (!list[idx].passwordHash && seed.passwordHash) {
+          list[idx].passwordHash = seed.passwordHash;
+          modified = true;
+        }
+      } else {
+        list.push(seed);
+        modified = true;
+      }
+    }
+
+    if (modified) {
+      await this.writeUsersAtomic(list);
+    }
+
+    return list;
   }
 
   private async writeUsersAtomic(users: User[]): Promise<void> {
@@ -683,7 +714,7 @@ export class JsonStorageAdapter implements StorageAdapter {
       const existing = list[existingIndex];
 
       // Ownership enforcement
-      if (userRole === "client" && existing.clientId && existing.clientId !== userId) {
+      if (userRole === "client" && existing.clientId !== userId) {
         throw new Error("Unauthorized: You do not have permission to modify this business.");
       }
 
@@ -744,7 +775,7 @@ export class JsonStorageAdapter implements StorageAdapter {
     if (index === -1) return false;
 
     const existing = list[index];
-    if (userRole === "client" && existing.clientId && existing.clientId !== userId) {
+    if (userRole === "client" && existing.clientId !== userId) {
       throw new Error("Unauthorized: You do not have permission to delete this business.");
     }
 
