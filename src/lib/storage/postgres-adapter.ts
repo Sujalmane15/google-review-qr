@@ -14,23 +14,60 @@ import { SEED_BUSINESSES, SEED_USERS } from "./json-adapter";
 import {
   INITIAL_PARENT_CATEGORIES,
   INITIAL_SUBCATEGORIES,
-  INITIAL_CATEGORIES,
 } from "@/lib/categories";
+
+export function sanitizePostgresConnectionString(connectionString: string): {
+  cleanUrl: string;
+  useSsl: boolean;
+} {
+  try {
+    const parsed = new URL(connectionString);
+    const hadSslParam = parsed.searchParams.has("sslmode");
+    const isLocal =
+      parsed.hostname === "localhost" ||
+      parsed.hostname === "127.0.0.1" ||
+      parsed.hostname === "::1";
+    parsed.searchParams.delete("sslmode");
+    parsed.searchParams.delete("uselibpqcompat");
+    return {
+      cleanUrl: parsed.toString(),
+      useSsl: !isLocal || hadSslParam || process.env.NODE_ENV === "production",
+    };
+  } catch {
+    return {
+      cleanUrl: connectionString,
+      useSsl: process.env.NODE_ENV === "production" || connectionString.includes("sslmode="),
+    };
+  }
+}
 
 export class PostgresStorageAdapter implements StorageAdapter {
   private pool: Pool;
   private isInitialized = false;
+  private initPromise: Promise<void> | null = null;
 
   constructor(connectionString: string) {
+    const { cleanUrl, useSsl } = sanitizePostgresConnectionString(connectionString);
     this.pool = new Pool({
-      connectionString,
-      ssl: process.env.NODE_ENV === "production" ? { rejectUnauthorized: false } : undefined,
+      connectionString: cleanUrl,
+      ssl: useSsl ? { rejectUnauthorized: false } : undefined,
       max: 10,
     });
   }
 
   async init(): Promise<void> {
     if (this.isInitialized) return;
+    if (this.initPromise) return this.initPromise;
+
+    this.initPromise = this.runInit().catch((err) => {
+      this.initPromise = null;
+      throw err;
+    });
+
+    return this.initPromise;
+  }
+
+  private async runInit(): Promise<void> {
 
     const query = `
       CREATE TABLE IF NOT EXISTS users (
@@ -152,11 +189,11 @@ export class PostgresStorageAdapter implements StorageAdapter {
 
     await this.pool.query(query);
 
-    // Seed users if empty
+    // Seed users if empty (using *Raw helpers to avoid recursive init() calls)
     const uCount = await this.pool.query("SELECT COUNT(*) FROM users");
     if (parseInt(uCount.rows[0].count, 10) === 0) {
       for (const u of SEED_USERS) {
-        await this.upsertUser(u);
+        await this.upsertUserRaw(u);
       }
     }
 
@@ -164,7 +201,7 @@ export class PostgresStorageAdapter implements StorageAdapter {
     const pCount = await this.pool.query("SELECT COUNT(*) FROM parent_categories");
     if (parseInt(pCount.rows[0].count, 10) === 0) {
       for (const p of INITIAL_PARENT_CATEGORIES) {
-        await this.upsertParentCategory(p);
+        await this.upsertParentCategoryRaw(p);
       }
     }
 
@@ -172,15 +209,7 @@ export class PostgresStorageAdapter implements StorageAdapter {
     const sCount = await this.pool.query("SELECT COUNT(*) FROM subcategories");
     if (parseInt(sCount.rows[0].count, 10) === 0) {
       for (const s of INITIAL_SUBCATEGORIES) {
-        await this.upsertSubcategory(s);
-      }
-    }
-
-    // Seed legacy categories if empty
-    const catCount = await this.pool.query("SELECT COUNT(*) FROM business_categories");
-    if (parseInt(catCount.rows[0].count, 10) === 0) {
-      for (const cat of INITIAL_CATEGORIES) {
-        await this.upsertCategory(cat);
+        await this.upsertSubcategoryRaw(s);
       }
     }
 
@@ -188,7 +217,7 @@ export class PostgresStorageAdapter implements StorageAdapter {
     const bCount = await this.pool.query("SELECT COUNT(*) FROM businesses");
     if (parseInt(bCount.rows[0].count, 10) === 0) {
       for (const b of SEED_BUSINESSES) {
-        await this.upsertBusiness(b);
+        await this.upsertBusinessRaw(b, "system", "admin", false);
       }
     }
 
@@ -239,6 +268,12 @@ export class PostgresStorageAdapter implements StorageAdapter {
     user: Omit<User, "id" | "createdAt" | "updatedAt"> & { id?: string }
   ): Promise<User> {
     await this.init();
+    return this.upsertUserRaw(user);
+  }
+
+  private async upsertUserRaw(
+    user: Omit<User, "id" | "createdAt" | "updatedAt"> & { id?: string }
+  ): Promise<User> {
     const id = user.id || `user-${crypto.randomUUID()}`;
     const now = new Date().toISOString();
     const query = `
@@ -305,6 +340,12 @@ export class PostgresStorageAdapter implements StorageAdapter {
     data: Omit<ParentCategory, "id" | "createdAt" | "updatedAt"> & { id?: string }
   ): Promise<ParentCategory> {
     await this.init();
+    return this.upsertParentCategoryRaw(data);
+  }
+
+  private async upsertParentCategoryRaw(
+    data: Omit<ParentCategory, "id" | "createdAt" | "updatedAt"> & { id?: string }
+  ): Promise<ParentCategory> {
     const id = data.id || `pcat-${crypto.randomUUID()}`;
     const now = new Date().toISOString();
     const query = `
@@ -404,6 +445,12 @@ export class PostgresStorageAdapter implements StorageAdapter {
     data: Omit<Subcategory, "id" | "createdAt" | "updatedAt"> & { id?: string }
   ): Promise<Subcategory> {
     await this.init();
+    return this.upsertSubcategoryRaw(data);
+  }
+
+  private async upsertSubcategoryRaw(
+    data: Omit<Subcategory, "id" | "createdAt" | "updatedAt"> & { id?: string }
+  ): Promise<Subcategory> {
     const id = data.id || `sub-${crypto.randomUUID()}`;
     const now = new Date().toISOString();
     const query = `
@@ -577,6 +624,15 @@ export class PostgresStorageAdapter implements StorageAdapter {
     userRole: "admin" | "client" = "admin"
   ): Promise<Business> {
     await this.init();
+    return this.upsertBusinessRaw(data, userId, userRole, true);
+  }
+
+  private async upsertBusinessRaw(
+    data: Omit<Business, "id" | "createdAt" | "updatedAt"> & { id?: string },
+    userId = "system",
+    userRole: "admin" | "client" = "admin",
+    recordAudit = true
+  ): Promise<Business> {
     const id = data.id || crypto.randomUUID();
     const now = new Date().toISOString();
     const slug = data.slug.toLowerCase().trim();
@@ -677,14 +733,16 @@ export class PostgresStorageAdapter implements StorageAdapter {
     const res = await this.pool.query(query, values);
     const saved = this.mapBusinessRow(res.rows[0]);
 
-    await this.addAuditLog({
-      businessId: saved.id,
-      businessName: saved.name,
-      userId,
-      userRole,
-      action: data.id ? "update" : "create",
-      details: { name: saved.name, slug: saved.slug, approvalStatus: saved.approvalStatus },
-    });
+    if (recordAudit) {
+      await this.addAuditLogRaw({
+        businessId: saved.id,
+        businessName: saved.name,
+        userId,
+        userRole,
+        action: data.id ? "update" : "create",
+        details: { name: saved.name, slug: saved.slug, approvalStatus: saved.approvalStatus },
+      });
+    }
 
     return saved;
   }
@@ -864,6 +922,12 @@ export class PostgresStorageAdapter implements StorageAdapter {
     log: Omit<BusinessAuditLog, "id" | "timestamp">
   ): Promise<BusinessAuditLog> {
     await this.init();
+    return this.addAuditLogRaw(log);
+  }
+
+  private async addAuditLogRaw(
+    log: Omit<BusinessAuditLog, "id" | "timestamp">
+  ): Promise<BusinessAuditLog> {
     const id = `audit-${crypto.randomUUID()}`;
     const now = new Date().toISOString();
     const query = `
