@@ -4,18 +4,29 @@ import { PostgresStorageAdapter } from "./postgres-adapter";
 
 let storageInstance: StorageAdapter | null = null;
 
+function resolveDatabaseUrl(): string | undefined {
+  const candidates = [
+    process.env.DATABASE_URL,
+    process.env.POSTGRES_URL,
+    process.env.POSTGRES_URL_NON_POOLING,
+    process.env.STORAGE_POSTGRES_URL,
+    process.env.STORAGE_DATABASE_URL,
+  ];
+  return candidates.find((val) => val && val.trim() !== "");
+}
+
 /**
  * Returns the configured storage adapter.
- * Uses PostgreSQL if DATABASE_URL is configured, otherwise uses local JSON adapter.
+ * Uses PostgreSQL if DATABASE_URL or Vercel/Supabase Postgres URL is configured, otherwise uses local JSON adapter.
  */
 export function getStorage(): StorageAdapter {
   if (storageInstance) {
     return storageInstance;
   }
 
-  const databaseUrl = process.env.DATABASE_URL;
+  const databaseUrl = resolveDatabaseUrl();
 
-  if (databaseUrl && databaseUrl.trim() !== "") {
+  if (databaseUrl) {
     storageInstance = new PostgresStorageAdapter(databaseUrl);
   } else {
     storageInstance = new JsonStorageAdapter();
@@ -25,8 +36,7 @@ export function getStorage(): StorageAdapter {
 }
 
 export function isPostgresConfigured(): boolean {
-  const databaseUrl = process.env.DATABASE_URL;
-  return Boolean(databaseUrl && databaseUrl.trim() !== "");
+  return Boolean(resolveDatabaseUrl());
 }
 
 export * from "./adapter";
