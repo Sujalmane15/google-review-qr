@@ -96,6 +96,24 @@ describe("Validations & Security", () => {
       });
       expect(result.success).toBe(false);
     });
+
+    it("should accept longer custom service tags (50-250 chars) and nullable metadata fields", () => {
+      const result = ReviewSuggestionSchema.safeParse({
+        businessName: "Urban Smart Supermarket",
+        parentCategoryName: null,
+        subcategoryName: "Supermarket",
+        categoryName: "Supermarket",
+        reviewQuestion: "How was your experience with supermarket?",
+        rating: 5,
+        selectedTags: [
+          "Best price and Best offer in all products",
+          "Urban Smart Supermarket is your one-stop destination for daily groceries",
+        ],
+        optionalCustomerText: "",
+        language: "en",
+      });
+      expect(result.success).toBe(true);
+    });
   });
 
   describe("validatePublicAppUrl & QR URL Safety", () => {

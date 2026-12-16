@@ -3,14 +3,39 @@ import { z } from "zod";
 export const ValidLanguages = ["en", "mr", "hi"] as const;
 
 export const ReviewSuggestionSchema = z.object({
-  businessName: z.string().trim().min(1, "Business name is required").max(100),
-  parentCategoryName: z.string().trim().max(100).optional(),
-  subcategoryName: z.string().trim().max(100).optional(),
-  categoryName: z.string().trim().max(100).optional(),
-  reviewQuestion: z.string().trim().max(200).optional(),
+  businessName: z.string().trim().min(1, "Business name is required").max(150),
+  parentCategoryName: z
+    .string()
+    .trim()
+    .max(150)
+    .nullish()
+    .transform((v) => v || undefined),
+  subcategoryName: z
+    .string()
+    .trim()
+    .max(150)
+    .nullish()
+    .transform((v) => v || undefined),
+  categoryName: z
+    .string()
+    .trim()
+    .max(150)
+    .nullish()
+    .transform((v) => v || undefined),
+  reviewQuestion: z
+    .string()
+    .trim()
+    .max(300)
+    .nullish()
+    .transform((v) => v || undefined),
   rating: z.number().int().min(1, "Rating must be at least 1").max(5, "Rating must be at most 5"),
-  selectedTags: z.array(z.string().trim().min(1).max(50)).default([]),
-  optionalCustomerText: z.string().trim().max(500, "Text must not exceed 500 characters").optional().default(""),
+  selectedTags: z.array(z.string().trim().min(1).max(250)).default([]),
+  optionalCustomerText: z
+    .string()
+    .trim()
+    .max(500, "Text must not exceed 500 characters")
+    .nullish()
+    .transform((v) => v ?? ""),
   language: z.enum(ValidLanguages).default("en"),
 });
 
