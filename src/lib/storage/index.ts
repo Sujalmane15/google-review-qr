@@ -24,5 +24,10 @@ export function getStorage(): StorageAdapter {
   return storageInstance;
 }
 
+export function isPostgresConfigured(): boolean {
+  const databaseUrl = process.env.DATABASE_URL;
+  return Boolean(databaseUrl && databaseUrl.trim() !== "");
+}
+
 export * from "./adapter";
 export * from "./json-adapter";

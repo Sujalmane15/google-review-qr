@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { getStorage } from "@/lib/storage";
 import { BusinessInputSchema } from "@/lib/validations";
+import { ApprovalStatus } from "@/types";
 
 export async function GET(req: NextRequest) {
   const session = await getSession(req);
@@ -17,7 +18,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(clientBusinesses);
   }
 
-  // Admin gets all active businesses
+  // Admin gets all non-deleted businesses (including pending approvals)
   const businesses = await storage.getAllBusinesses();
   return NextResponse.json(businesses);
 }
@@ -40,17 +41,28 @@ export async function POST(req: NextRequest) {
     }
 
     const storage = getStorage();
-    const existing = await storage.getBusinessBySlug(validation.data.slug);
+    const allBusinesses = await storage.getAllBusinesses(false);
+    const cleanSlug = validation.data.slug.toLowerCase().trim();
+    const existingBySlug = allBusinesses.find((b) => b.slug.toLowerCase() === cleanSlug);
+    const existingById = body.id ? allBusinesses.find((b) => b.id === body.id) : undefined;
 
-    if (existing && body.id && existing.id !== body.id) {
+    if (existingBySlug && body.id && existingBySlug.id !== body.id) {
       return NextResponse.json(
         { error: "A business with this slug already exists." },
         { status: 409 }
       );
-    } else if (existing && !body.id) {
+    } else if (existingBySlug && !body.id) {
       return NextResponse.json(
         { error: "A business with this slug already exists. Please choose a unique slug." },
         { status: 409 }
+      );
+    }
+
+    // Ownership enforcement if editing as client
+    if (session.role === "client" && existingById && existingById.clientId !== session.userId) {
+      return NextResponse.json(
+        { error: "Forbidden: You do not have permission to modify this business." },
+        { status: 403 }
       );
     }
 
@@ -68,18 +80,49 @@ export async function POST(req: NextRequest) {
     }
 
     // Determine client owner
-    const clientId =
-      session.role === "client"
-        ? session.userId
-        : validation.data.clientId || session.userId;
+    let clientId = session.role === "client"
+      ? session.userId
+      : validation.data.clientId || existingById?.clientId || session.userId;
+
+    let clientName = session.role === "client"
+      ? session.name
+      : validation.data.clientName || existingById?.clientName;
+
+    if (session.role === "admin" && clientId && !clientName) {
+      const targetUser = await storage.getUserById(clientId);
+      if (targetUser) clientName = targetUser.name;
+    }
+
+    // Enforce Admin Permission / Approval Policy
+    let approvalStatus: ApprovalStatus = "approved";
+    let isActive = validation.data.isActive ?? true;
+    let approvedBy: string | undefined = existingById?.approvedBy;
+    let approvedAt: string | undefined = existingById?.approvedAt;
+    let rejectionReason: string | undefined = existingById?.rejectionReason;
+
+    if (session.role === "admin") {
+      approvalStatus = "approved";
+      approvedBy = session.userId;
+      approvedAt = new Date().toISOString();
+      rejectionReason = undefined;
+    } else {
+      // Client/Employee creating a new business or resubmitting a pending/rejected one requires Admin permission
+      if (!existingById || existingById.approvalStatus !== "approved") {
+        approvalStatus = "pending";
+        isActive = false;
+        rejectionReason = undefined;
+      } else {
+        approvalStatus = "approved";
+      }
+    }
 
     const saved = await storage.upsertBusiness(
       {
         id: body.id,
         clientId,
-        clientName: session.role === "client" ? session.name : validation.data.clientName,
+        clientName,
         name: validation.data.name,
-        slug: validation.data.slug,
+        slug: cleanSlug,
         parentCategoryId: validation.data.parentCategoryId || undefined,
         parentCategoryName,
         subcategoryId: validation.data.subcategoryId || undefined,
@@ -93,8 +136,12 @@ export async function POST(req: NextRequest) {
         accentColor: validation.data.accentColor || "#16a34a",
         customServices: validation.data.customServices || [],
         status: validation.data.status || "active",
-        isActive: validation.data.isActive ?? true,
-        isPlatformProvider: validation.data.isPlatformProvider ?? false,
+        isActive,
+        approvalStatus,
+        approvedBy,
+        approvedAt,
+        rejectionReason,
+        isPlatformProvider: session.role === "admin" ? (validation.data.isPlatformProvider ?? false) : false,
         contactEmail: validation.data.contactEmail || undefined,
         contactPhone: validation.data.contactPhone || undefined,
         address: validation.data.address || undefined,

@@ -16,7 +16,12 @@ export async function GET(
     const storage = getStorage();
     const business = await storage.getBusinessBySlug(slug);
 
-    if (!business || business.status === "deleted" || business.isActive === false) {
+    if (
+      !business ||
+      business.status === "deleted" ||
+      business.isActive === false ||
+      (business.approvalStatus ?? "approved") !== "approved"
+    ) {
       return NextResponse.json({ error: "Business not found" }, { status: 404 });
     }
 

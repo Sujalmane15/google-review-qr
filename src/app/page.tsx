@@ -11,10 +11,10 @@ import {
   ExternalLink,
   Filter,
 } from "lucide-react";
-import { Business, ParentCategory } from "@/types";
+import { PublicBusinessSummary, ParentCategory } from "@/types";
 
 export default function HomePage() {
-  const [businesses, setBusinesses] = useState<Business[]>([]);
+  const [businesses, setBusinesses] = useState<PublicBusinessSummary[]>([]);
   const [parentCategories, setParentCategories] = useState<ParentCategory[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -24,13 +24,15 @@ export default function HomePage() {
     async function loadData() {
       try {
         const [bizRes, catRes] = await Promise.all([
-          fetch("/api/businesses"),
+          fetch("/api/public/businesses"),
           fetch("/api/categories/parents"),
         ]);
-        if (bizRes.ok && catRes.ok) {
+        if (bizRes.ok) {
           const biz = await bizRes.json();
-          const parents = await catRes.json();
           setBusinesses(biz);
+        }
+        if (catRes.ok) {
+          const parents = await catRes.json();
           setParentCategories(parents);
         }
       } catch (err) {
@@ -47,7 +49,6 @@ export default function HomePage() {
       selectedCategory === "all" ||
       b.parentCategoryId === selectedCategory ||
       b.subcategoryId === selectedCategory ||
-      b.categoryId === selectedCategory ||
       b.parentCategoryName?.toLowerCase() === selectedCategory.toLowerCase() ||
       b.categoryName?.toLowerCase() === selectedCategory.toLowerCase();
 
@@ -81,9 +82,9 @@ export default function HomePage() {
           </div>
           <Link
             href="/dashboard"
-            className="flex items-center gap-1.5 px-4 py-2 bg-slate-900 text-white font-medium text-xs rounded-xl hover:bg-slate-800 transition active:scale-95 shadow-sm"
+            className="flex items-center gap-1.5 px-3.5 sm:px-4 py-2 bg-slate-900 text-white font-medium text-xs rounded-xl hover:bg-slate-800 transition active:scale-95 shadow-sm whitespace-nowrap"
           >
-            Admin Dashboard
+            Dashboard / Login
             <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </div>

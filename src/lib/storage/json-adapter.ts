@@ -4,6 +4,7 @@ import os from "os";
 import crypto from "crypto";
 import {
   Business,
+  PublicBusinessSummary,
   BusinessCategory,
   ParentCategory,
   Subcategory,
@@ -677,9 +678,36 @@ export class JsonStorageAdapter implements StorageAdapter {
         (b) =>
           b.slug.toLowerCase() === cleanSlug &&
           b.status !== "deleted" &&
-          b.isActive !== false
+          b.isActive !== false &&
+          (b.approvalStatus ?? "approved") === "approved"
       ) || null
     );
+  }
+
+  async getPublicBusinesses(): Promise<PublicBusinessSummary[]> {
+    const list = await this.readAllBusinesses();
+    return list
+      .filter(
+        (b) =>
+          b.status !== "deleted" &&
+          b.isActive !== false &&
+          (b.approvalStatus ?? "approved") === "approved"
+      )
+      .map((b) => ({
+        id: b.id,
+        name: b.name,
+        slug: b.slug,
+        parentCategoryId: b.parentCategoryId,
+        parentCategoryName: b.parentCategoryName,
+        subcategoryId: b.subcategoryId,
+        subcategoryName: b.subcategoryName,
+        categoryName: b.categoryName,
+        description: b.description,
+        logoUrl: b.logoUrl,
+        accentColor: b.accentColor,
+        customServices: b.customServices,
+        isPlatformProvider: b.isPlatformProvider,
+      }));
   }
 
   async getBusinessesByClient(clientId: string): Promise<Business[]> {
@@ -724,7 +752,8 @@ export class JsonStorageAdapter implements StorageAdapter {
         id: existing.id,
         slug: cleanSlug,
         status: data.status || existing.status || "active",
-        isActive: data.isActive !== undefined ? data.isActive : true,
+        approvalStatus: data.approvalStatus || existing.approvalStatus || "approved",
+        isActive: data.isActive !== undefined ? data.isActive : (existing.isActive ?? true),
         updatedAt: now,
       };
       list[existingIndex] = updated;
@@ -737,6 +766,7 @@ export class JsonStorageAdapter implements StorageAdapter {
         clientId: data.clientId || userId,
         slug: cleanSlug,
         status: data.status || "active",
+        approvalStatus: data.approvalStatus || "approved",
         isActive: data.isActive !== undefined ? data.isActive : true,
         createdAt: now,
         updatedAt: now,
@@ -763,6 +793,71 @@ export class JsonStorageAdapter implements StorageAdapter {
     });
 
     return result;
+  }
+
+  async approveBusiness(id: string, adminUserId: string): Promise<Business | null> {
+    const list = await this.readAllBusinesses();
+    const index = list.findIndex((b) => b.id === id && b.status !== "deleted");
+    if (index === -1) return null;
+
+    const now = new Date().toISOString();
+    const updated: Business = {
+      ...list[index],
+      approvalStatus: "approved",
+      approvedBy: adminUserId,
+      approvedAt: now,
+      rejectionReason: undefined,
+      isActive: true,
+      status: "active",
+      updatedAt: now,
+    };
+    list[index] = updated;
+    await this.writeBusinessesAtomic(list);
+
+    await this.addAuditLog({
+      businessId: updated.id,
+      businessName: updated.name,
+      userId: adminUserId,
+      userRole: "admin",
+      action: "approve",
+      details: { slug: updated.slug },
+    });
+
+    return updated;
+  }
+
+  async rejectBusiness(
+    id: string,
+    adminUserId: string,
+    reason?: string
+  ): Promise<Business | null> {
+    const list = await this.readAllBusinesses();
+    const index = list.findIndex((b) => b.id === id && b.status !== "deleted");
+    if (index === -1) return null;
+
+    const now = new Date().toISOString();
+    const updated: Business = {
+      ...list[index],
+      approvalStatus: "rejected",
+      approvedBy: adminUserId,
+      approvedAt: now,
+      rejectionReason: reason?.trim() || "Rejected by Administrator",
+      isActive: false,
+      updatedAt: now,
+    };
+    list[index] = updated;
+    await this.writeBusinessesAtomic(list);
+
+    await this.addAuditLog({
+      businessId: updated.id,
+      businessName: updated.name,
+      userId: adminUserId,
+      userRole: "admin",
+      action: "reject",
+      details: { slug: updated.slug, reason: updated.rejectionReason },
+    });
+
+    return updated;
   }
 
   async softDeleteBusiness(

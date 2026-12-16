@@ -58,6 +58,8 @@ export interface BusinessCategory {
 
 export type BusinessStatus = "active" | "archived" | "deleted";
 
+export type ApprovalStatus = "pending" | "approved" | "rejected";
+
 export interface Business {
   id: string;
   clientId?: string; // Foreign key to User (client owner)
@@ -79,12 +81,32 @@ export interface Business {
   customServices?: string[]; // Business-specific services overriding or extending subcategory
   status?: BusinessStatus;
   isActive?: boolean;
+  approvalStatus?: ApprovalStatus; // "pending" for client-submitted businesses until admin approves
+  approvedBy?: string;
+  approvedAt?: string;
+  rejectionReason?: string;
   contactEmail?: string;
   contactPhone?: string;
   address?: string;
   isPlatformProvider?: boolean; // Platform provider marker (e.g. RMSolution official profile)
   createdAt: string;
   updatedAt: string;
+}
+
+export interface PublicBusinessSummary {
+  id: string;
+  name: string;
+  slug: string;
+  parentCategoryId?: string;
+  parentCategoryName?: string;
+  subcategoryId?: string;
+  subcategoryName?: string;
+  categoryName?: string;
+  description?: string;
+  logoUrl?: string;
+  accentColor?: string;
+  customServices?: string[];
+  isPlatformProvider?: boolean;
 }
 
 export interface BusinessAuditLog {
@@ -94,7 +116,7 @@ export interface BusinessAuditLog {
   userId: string;
   userEmail?: string;
   userRole: UserRole;
-  action: "create" | "update" | "delete" | "archive" | "restore";
+  action: "create" | "update" | "delete" | "archive" | "restore" | "approve" | "reject";
   details?: Record<string, unknown>;
   timestamp: string;
 }

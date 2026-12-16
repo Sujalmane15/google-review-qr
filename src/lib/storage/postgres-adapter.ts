@@ -2,6 +2,7 @@ import { Pool } from "pg";
 import crypto from "crypto";
 import {
   Business,
+  PublicBusinessSummary,
   BusinessCategory,
   ParentCategory,
   Subcategory,
@@ -106,6 +107,10 @@ export class PostgresStorageAdapter implements StorageAdapter {
         custom_services JSONB NOT NULL DEFAULT '[]'::jsonb,
         status VARCHAR(20) NOT NULL DEFAULT 'active',
         is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        approval_status VARCHAR(20) NOT NULL DEFAULT 'approved',
+        approved_by VARCHAR(64),
+        approved_at TIMESTAMPTZ,
+        rejection_reason TEXT,
         contact_email VARCHAR(160),
         contact_phone VARCHAR(30),
         address TEXT,
@@ -132,6 +137,10 @@ export class PostgresStorageAdapter implements StorageAdapter {
       -- Migration additions for existing tables
       ALTER TABLE businesses ADD COLUMN IF NOT EXISTS review_question TEXT;
       ALTER TABLE businesses ADD COLUMN IF NOT EXISTS is_platform_provider BOOLEAN DEFAULT FALSE;
+      ALTER TABLE businesses ADD COLUMN IF NOT EXISTS approval_status VARCHAR(20) NOT NULL DEFAULT 'approved';
+      ALTER TABLE businesses ADD COLUMN IF NOT EXISTS approved_by VARCHAR(64);
+      ALTER TABLE businesses ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ;
+      ALTER TABLE businesses ADD COLUMN IF NOT EXISTS rejection_reason TEXT;
       ALTER TABLE subcategories ADD COLUMN IF NOT EXISTS review_question TEXT;
       ALTER TABLE business_categories ADD COLUMN IF NOT EXISTS review_question TEXT;
 
@@ -463,15 +472,53 @@ export class PostgresStorageAdapter implements StorageAdapter {
               review_question as "reviewQuestion", is_platform_provider as "isPlatformProvider",
               google_review_url as "googleReviewUrl", logo_url as "logoUrl",
               description, accent_color as "accentColor", custom_services as "customServices",
-              status, is_active as "isActive", contact_email as "contactEmail",
+              status, is_active as "isActive",
+              approval_status as "approvalStatus", approved_by as "approvedBy",
+              approved_at as "approvedAt", rejection_reason as "rejectionReason",
+              contact_email as "contactEmail",
               contact_phone as "contactPhone", address,
               created_at as "createdAt", updated_at as "updatedAt"
        FROM businesses 
-       WHERE LOWER(slug) = LOWER($1) AND status != 'deleted' AND is_active = TRUE LIMIT 1`,
+       WHERE LOWER(slug) = LOWER($1) AND status != 'deleted' AND is_active = TRUE
+         AND (approval_status IS NULL OR approval_status = 'approved')
+       LIMIT 1`,
       [slug.trim()]
     );
     if (res.rows.length === 0) return null;
     return this.mapBusinessRow(res.rows[0]);
+  }
+
+  async getPublicBusinesses(): Promise<PublicBusinessSummary[]> {
+    await this.init();
+    const res = await this.pool.query(
+      `SELECT id, name, slug, parent_category_id as "parentCategoryId",
+              parent_category_name as "parentCategoryName",
+              subcategory_id as "subcategoryId", subcategory_name as "subcategoryName",
+              category_name as "categoryName", description, logo_url as "logoUrl",
+              accent_color as "accentColor", custom_services as "customServices",
+              is_platform_provider as "isPlatformProvider"
+       FROM businesses
+       WHERE status != 'deleted' AND is_active = TRUE
+         AND (approval_status IS NULL OR approval_status = 'approved')
+       ORDER BY updated_at DESC`
+    );
+    return res.rows.map((r) => ({
+      id: String(r.id),
+      name: String(r.name),
+      slug: String(r.slug),
+      parentCategoryId: r.parentCategoryId ? String(r.parentCategoryId) : undefined,
+      parentCategoryName: r.parentCategoryName ? String(r.parentCategoryName) : undefined,
+      subcategoryId: r.subcategoryId ? String(r.subcategoryId) : undefined,
+      subcategoryName: r.subcategoryName ? String(r.subcategoryName) : undefined,
+      categoryName: r.categoryName ? String(r.categoryName) : undefined,
+      description: r.description ? String(r.description) : undefined,
+      logoUrl: r.logoUrl ? String(r.logoUrl) : undefined,
+      accentColor: r.accentColor ? String(r.accentColor) : undefined,
+      customServices: Array.isArray(r.customServices)
+        ? (r.customServices as string[])
+        : JSON.parse(String(r.customServices || "[]")),
+      isPlatformProvider: Boolean(r.isPlatformProvider ?? false),
+    }));
   }
 
   async getBusinessesByClient(clientId: string): Promise<Business[]> {
@@ -485,7 +532,10 @@ export class PostgresStorageAdapter implements StorageAdapter {
               review_question as "reviewQuestion", is_platform_provider as "isPlatformProvider",
               google_review_url as "googleReviewUrl", logo_url as "logoUrl",
               description, accent_color as "accentColor", custom_services as "customServices",
-              status, is_active as "isActive", contact_email as "contactEmail",
+              status, is_active as "isActive",
+              approval_status as "approvalStatus", approved_by as "approvedBy",
+              approved_at as "approvedAt", rejection_reason as "rejectionReason",
+              contact_email as "contactEmail",
               contact_phone as "contactPhone", address,
               created_at as "createdAt", updated_at as "updatedAt"
        FROM businesses 
@@ -508,7 +558,10 @@ export class PostgresStorageAdapter implements StorageAdapter {
               review_question as "reviewQuestion", is_platform_provider as "isPlatformProvider",
               google_review_url as "googleReviewUrl", logo_url as "logoUrl",
               description, accent_color as "accentColor", custom_services as "customServices",
-              status, is_active as "isActive", contact_email as "contactEmail",
+              status, is_active as "isActive",
+              approval_status as "approvalStatus", approved_by as "approvedBy",
+              approved_at as "approvedAt", rejection_reason as "rejectionReason",
+              contact_email as "contactEmail",
               contact_phone as "contactPhone", address,
               created_at as "createdAt", updated_at as "updatedAt"
        FROM businesses 
@@ -543,9 +596,10 @@ export class PostgresStorageAdapter implements StorageAdapter {
         category_id, category_name, review_question, is_platform_provider,
         google_review_url, logo_url,
         description, accent_color, custom_services, status, is_active,
+        approval_status, approved_by, approved_at, rejection_reason,
         contact_email, contact_phone, address, created_at, updated_at
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $24)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $28)
       ON CONFLICT (slug) DO UPDATE SET
         name = EXCLUDED.name,
         client_id = COALESCE(businesses.client_id, EXCLUDED.client_id),
@@ -565,6 +619,10 @@ export class PostgresStorageAdapter implements StorageAdapter {
         custom_services = EXCLUDED.custom_services,
         status = EXCLUDED.status,
         is_active = EXCLUDED.is_active,
+        approval_status = EXCLUDED.approval_status,
+        approved_by = COALESCE(EXCLUDED.approved_by, businesses.approved_by),
+        approved_at = COALESCE(EXCLUDED.approved_at, businesses.approved_at),
+        rejection_reason = EXCLUDED.rejection_reason,
         contact_email = EXCLUDED.contact_email,
         contact_phone = EXCLUDED.contact_phone,
         address = EXCLUDED.address,
@@ -577,7 +635,10 @@ export class PostgresStorageAdapter implements StorageAdapter {
                 review_question as "reviewQuestion", is_platform_provider as "isPlatformProvider",
                 google_review_url as "googleReviewUrl", logo_url as "logoUrl",
                 description, accent_color as "accentColor", custom_services as "customServices",
-                status, is_active as "isActive", contact_email as "contactEmail",
+                status, is_active as "isActive",
+                approval_status as "approvalStatus", approved_by as "approvedBy",
+                approved_at as "approvedAt", rejection_reason as "rejectionReason",
+                contact_email as "contactEmail",
                 contact_phone as "contactPhone", address,
                 created_at as "createdAt", updated_at as "updatedAt";
     `;
@@ -603,6 +664,10 @@ export class PostgresStorageAdapter implements StorageAdapter {
       JSON.stringify(data.customServices || []),
       data.status || "active",
       data.isActive ?? true,
+      data.approvalStatus || "approved",
+      data.approvedBy || null,
+      data.approvedAt || null,
+      data.rejectionReason || null,
       data.contactEmail || null,
       data.contactPhone || null,
       data.address || null,
@@ -618,7 +683,97 @@ export class PostgresStorageAdapter implements StorageAdapter {
       userId,
       userRole,
       action: data.id ? "update" : "create",
-      details: { name: saved.name, slug: saved.slug },
+      details: { name: saved.name, slug: saved.slug, approvalStatus: saved.approvalStatus },
+    });
+
+    return saved;
+  }
+
+  async approveBusiness(id: string, adminUserId: string): Promise<Business | null> {
+    await this.init();
+    const res = await this.pool.query(
+      `UPDATE businesses
+       SET approval_status = 'approved',
+           approved_by = $2,
+           approved_at = NOW(),
+           rejection_reason = NULL,
+           is_active = TRUE,
+           status = 'active',
+           updated_at = NOW()
+       WHERE id = $1 AND status != 'deleted'
+       RETURNING id, client_id as "clientId", client_name as "clientName",
+                 name, slug, parent_category_id as "parentCategoryId",
+                 parent_category_name as "parentCategoryName",
+                 subcategory_id as "subcategoryId", subcategory_name as "subcategoryName",
+                 category_id as "categoryId", category_name as "categoryName",
+                 review_question as "reviewQuestion", is_platform_provider as "isPlatformProvider",
+                 google_review_url as "googleReviewUrl", logo_url as "logoUrl",
+                 description, accent_color as "accentColor", custom_services as "customServices",
+                 status, is_active as "isActive",
+                 approval_status as "approvalStatus", approved_by as "approvedBy",
+                 approved_at as "approvedAt", rejection_reason as "rejectionReason",
+                 contact_email as "contactEmail",
+                 contact_phone as "contactPhone", address,
+                 created_at as "createdAt", updated_at as "updatedAt";`,
+      [id, adminUserId]
+    );
+    if (res.rows.length === 0) return null;
+    const saved = this.mapBusinessRow(res.rows[0]);
+
+    await this.addAuditLog({
+      businessId: saved.id,
+      businessName: saved.name,
+      userId: adminUserId,
+      userRole: "admin",
+      action: "approve",
+      details: { slug: saved.slug },
+    });
+
+    return saved;
+  }
+
+  async rejectBusiness(
+    id: string,
+    adminUserId: string,
+    reason?: string
+  ): Promise<Business | null> {
+    await this.init();
+    const rejectionReason = reason?.trim() || "Rejected by Administrator";
+    const res = await this.pool.query(
+      `UPDATE businesses
+       SET approval_status = 'rejected',
+           approved_by = $2,
+           approved_at = NOW(),
+           rejection_reason = $3,
+           is_active = FALSE,
+           updated_at = NOW()
+       WHERE id = $1 AND status != 'deleted'
+       RETURNING id, client_id as "clientId", client_name as "clientName",
+                 name, slug, parent_category_id as "parentCategoryId",
+                 parent_category_name as "parentCategoryName",
+                 subcategory_id as "subcategoryId", subcategory_name as "subcategoryName",
+                 category_id as "categoryId", category_name as "categoryName",
+                 review_question as "reviewQuestion", is_platform_provider as "isPlatformProvider",
+                 google_review_url as "googleReviewUrl", logo_url as "logoUrl",
+                 description, accent_color as "accentColor", custom_services as "customServices",
+                 status, is_active as "isActive",
+                 approval_status as "approvalStatus", approved_by as "approvedBy",
+                 approved_at as "approvedAt", rejection_reason as "rejectionReason",
+                 contact_email as "contactEmail",
+                 contact_phone as "contactPhone", address,
+                 created_at as "createdAt", updated_at as "updatedAt";`,
+      [id, adminUserId, rejectionReason]
+    );
+    if (res.rows.length === 0) return null;
+    const saved = this.mapBusinessRow(res.rows[0]);
+
+    await this.addAuditLog({
+      businessId: saved.id,
+      businessName: saved.name,
+      userId: adminUserId,
+      userRole: "admin",
+      action: "reject",
+      details: { slug: saved.slug, reason: rejectionReason },
     });
 
     return saved;
@@ -828,6 +983,10 @@ export class PostgresStorageAdapter implements StorageAdapter {
         : JSON.parse(String(row.customServices || "[]")),
       status: (row.status as "active" | "archived" | "deleted") || "active",
       isActive: Boolean(row.isActive ?? true),
+      approvalStatus: (row.approvalStatus as "pending" | "approved" | "rejected") || "approved",
+      approvedBy: row.approvedBy ? String(row.approvedBy) : undefined,
+      approvedAt: row.approvedAt ? new Date(String(row.approvedAt)).toISOString() : undefined,
+      rejectionReason: row.rejectionReason ? String(row.rejectionReason) : undefined,
       contactEmail: row.contactEmail ? String(row.contactEmail) : undefined,
       contactPhone: row.contactPhone ? String(row.contactPhone) : undefined,
       address: row.address ? String(row.address) : undefined,

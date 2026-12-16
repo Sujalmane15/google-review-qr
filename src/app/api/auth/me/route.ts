@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { getStorage } from "@/lib/storage";
+import { getStorage, isPostgresConfigured } from "@/lib/storage";
 
 export async function GET(req: NextRequest) {
   try {
@@ -11,9 +11,15 @@ export async function GET(req: NextRequest) {
 
     const storage = getStorage();
     const user = await storage.getUserById(session.userId);
+    const pgConfigured = isPostgresConfigured();
 
     return NextResponse.json({
       authenticated: true,
+      storage: {
+        mode: pgConfigured ? "postgresql" : "local_json",
+        isPersistentCloud: pgConfigured,
+        isVercelEphemeral: Boolean(process.env.VERCEL && !pgConfigured),
+      },
       user: {
         id: session.userId,
         email: session.email,

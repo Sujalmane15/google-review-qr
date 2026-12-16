@@ -1,5 +1,6 @@
 import {
   Business,
+  PublicBusinessSummary,
   BusinessCategory,
   ParentCategory,
   Subcategory,
@@ -37,6 +38,7 @@ export interface StorageAdapter {
 
   // --- Businesses ---
   getBusinessBySlug(slug: string): Promise<Business | null>;
+  getPublicBusinesses(): Promise<PublicBusinessSummary[]>;
   getBusinessesByClient(clientId: string): Promise<Business[]>;
   getAllBusinesses(includeDeleted?: boolean): Promise<Business[]>;
   upsertBusiness(
@@ -44,6 +46,8 @@ export interface StorageAdapter {
     userId?: string,
     userRole?: "admin" | "client"
   ): Promise<Business>;
+  approveBusiness(id: string, adminUserId: string): Promise<Business | null>;
+  rejectBusiness(id: string, adminUserId: string, reason?: string): Promise<Business | null>;
   deleteBusiness(
     id: string,
     userId?: string,

@@ -28,6 +28,10 @@ import {
   Phone,
   Mail,
   MapPin,
+  Database,
+  Clock,
+  XCircle,
+  UserPlus,
 } from "lucide-react";
 import {
   Business,
@@ -43,8 +47,13 @@ import { getCanonicalPublicReviewUrl } from "@/lib/qr";
 export default function DashboardPage() {
   const router = useRouter();
 
-  // Authentication State
+  // Authentication & Storage State
   const [currentUser, setCurrentUser] = useState<AuthSession | null>(null);
+  const [storageInfo, setStorageInfo] = useState<{
+    mode: string;
+    isPersistentCloud: boolean;
+    isVercelEphemeral: boolean;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
 
   // Active Navigation Tab
@@ -64,6 +73,8 @@ export default function DashboardPage() {
   // Selected Business for Detail / QR View
   const [selectedBusiness, setSelectedBusiness] = useState<Business | null>(null);
   const [businessSearchQuery, setBusinessSearchQuery] = useState("");
+  const [approvalFilter, setApprovalFilter] = useState<"all" | "pending" | "approved" | "rejected">("all");
+  const [processingApprovalId, setProcessingApprovalId] = useState<string | null>(null);
 
   // ==========================================
   // CLIENT 7-STEP BUSINESS WIZARD STATE
@@ -74,6 +85,7 @@ export default function DashboardPage() {
 
   // Wizard fields
   const [bizId, setBizId] = useState<string | undefined>(undefined);
+  const [bizClientId, setBizClientId] = useState<string>("");
   const [bizName, setBizName] = useState("");
   const [bizSlug, setBizSlug] = useState("");
   const [bizParentId, setBizParentId] = useState("");
@@ -129,6 +141,18 @@ export default function DashboardPage() {
   const [subIsActive, setSubIsActive] = useState(true);
   const [subError, setSubError] = useState<string | null>(null);
 
+  // ==========================================
+  // ADMIN ADD CLIENT / EMPLOYEE MODAL STATE
+  // ==========================================
+  const [isClientModalOpen, setIsClientModalOpen] = useState(false);
+  const [newClientName, setNewClientName] = useState("");
+  const [newClientEmail, setNewClientEmail] = useState("");
+  const [newClientCompany, setNewClientCompany] = useState("");
+  const [newClientPhone, setNewClientPhone] = useState("");
+  const [newClientPassword, setNewClientPassword] = useState("");
+  const [savingClient, setSavingClient] = useState(false);
+  const [clientModalError, setClientModalError] = useState<string | null>(null);
+
   const [origin, setOrigin] = useState<string>("");
 
   useEffect(() => {
@@ -148,6 +172,9 @@ export default function DashboardPage() {
       }
       const meData = await meRes.json();
       setCurrentUser(meData.user);
+      if (meData.storage) {
+        setStorageInfo(meData.storage);
+      }
 
       // 2. Fetch Core Data
       const [bizRes, parentRes, subRes] = await Promise.all([
@@ -206,6 +233,7 @@ export default function DashboardPage() {
   // ==========================================
   const handleStartNewBusinessWizard = () => {
     setBizId(undefined);
+    setBizClientId("");
     setBizName("");
     setBizSlug("");
     setBizParentId("");
@@ -231,6 +259,7 @@ export default function DashboardPage() {
 
   const handleStartEditBusiness = (b: Business) => {
     setBizId(b.id);
+    setBizClientId(b.clientId || "");
     setBizName(b.name);
     setBizSlug(b.slug);
     setBizParentId(b.parentCategoryId || "");
@@ -356,6 +385,7 @@ export default function DashboardPage() {
 
       const payload = {
         id: bizId,
+        clientId: isAdmin && bizClientId ? bizClientId : undefined,
         name: bizName.trim(),
         slug: bizSlug.trim(),
         parentCategoryId: bizParentId || undefined,
@@ -398,7 +428,11 @@ export default function DashboardPage() {
         return;
       }
 
-      setBusinessSuccess("Business saved and published successfully!");
+      setBusinessSuccess(
+        data.approvalStatus === "pending"
+          ? "Business submitted! Waiting for Admin approval before going live."
+          : "Business saved and published successfully!"
+      );
       await fetchData();
       setSelectedBusiness(data);
       setIsWizardOpen(false);
@@ -406,6 +440,83 @@ export default function DashboardPage() {
       setBusinessError("Network error while saving business.");
     } finally {
       setSavingBusiness(false);
+    }
+  };
+
+  // Admin Approval Action
+  const handleApproveRejectBusiness = async (
+    businessId: string,
+    action: "approve" | "reject"
+  ) => {
+    let reason: string | undefined = undefined;
+    if (action === "reject") {
+      const input = prompt("Optional rejection reason for the client/employee:");
+      if (input === null) return;
+      reason = input;
+    }
+
+    setProcessingApprovalId(businessId);
+    try {
+      const res = await fetch(`/api/businesses/${businessId}/approve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, reason }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || "Failed to update approval status");
+        return;
+      }
+      setBusinessSuccess(
+        action === "approve"
+          ? `"${data.name}" approved and published live!`
+          : `"${data.name}" rejected.`
+      );
+      await fetchData();
+      if (selectedBusiness?.id === data.id) {
+        setSelectedBusiness(data);
+      }
+    } catch {
+      alert("Network error while updating approval status.");
+    } finally {
+      setProcessingApprovalId(null);
+    }
+  };
+
+  // Admin Create Client / Employee Account
+  const handleCreateClientAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setClientModalError(null);
+    setSavingClient(true);
+    try {
+      const res = await fetch("/api/admin/clients", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: newClientName.trim(),
+          email: newClientEmail.trim(),
+          password: newClientPassword,
+          companyName: newClientCompany.trim() || undefined,
+          phone: newClientPhone.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setClientModalError(data.error || "Failed to create client account");
+        return;
+      }
+      setIsClientModalOpen(false);
+      setNewClientName("");
+      setNewClientEmail("");
+      setNewClientCompany("");
+      setNewClientPhone("");
+      setNewClientPassword("");
+      setBusinessSuccess(`Client account "${data.name}" created! They can now log in and submit businesses for approval.`);
+      await fetchData();
+    } catch {
+      setClientModalError("Network error while creating client account.");
+    } finally {
+      setSavingClient(false);
     }
   };
 
@@ -606,12 +717,17 @@ export default function DashboardPage() {
   }
 
   const isAdmin = currentUser?.role === "admin";
-  const filteredBusinesses = businesses.filter((b) =>
-    b.name.toLowerCase().includes(businessSearchQuery.toLowerCase()) ||
-    b.slug.toLowerCase().includes(businessSearchQuery.toLowerCase()) ||
-    (b.parentCategoryName && b.parentCategoryName.toLowerCase().includes(businessSearchQuery.toLowerCase())) ||
-    (b.subcategoryName && b.subcategoryName.toLowerCase().includes(businessSearchQuery.toLowerCase()))
-  );
+  const pendingCount = businesses.filter((b) => b.approvalStatus === "pending").length;
+  const filteredBusinesses = businesses.filter((b) => {
+    const matchesSearch =
+      b.name.toLowerCase().includes(businessSearchQuery.toLowerCase()) ||
+      b.slug.toLowerCase().includes(businessSearchQuery.toLowerCase()) ||
+      (b.parentCategoryName && b.parentCategoryName.toLowerCase().includes(businessSearchQuery.toLowerCase())) ||
+      (b.subcategoryName && b.subcategoryName.toLowerCase().includes(businessSearchQuery.toLowerCase()));
+    const effectiveApproval = b.approvalStatus || "approved";
+    const matchesApproval = approvalFilter === "all" || effectiveApproval === approvalFilter;
+    return matchesSearch && matchesApproval;
+  });
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -640,6 +756,18 @@ export default function DashboardPage() {
                   >
                     {isAdmin ? "Admin Master" : "Client Account"}
                   </span>
+                  {storageInfo && (
+                    <span
+                      className={`hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                        storageInfo.isPersistentCloud
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                          : "bg-amber-50 text-amber-800 border-amber-200"
+                      }`}
+                    >
+                      <Database className="w-3 h-3" />
+                      {storageInfo.isPersistentCloud ? "PostgreSQL Connected" : "JSON Local Storage"}
+                    </span>
+                  )}
                 </div>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Logged in as: <span className="font-semibold text-slate-700">{currentUser?.name}</span> ({currentUser?.email})
@@ -743,6 +871,55 @@ export default function DashboardPage() {
       {/* MAIN CONTAINER */}
       {/* ======================================================== */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        {/* Persistent Cloud Database Notice */}
+        {isAdmin && storageInfo?.isVercelEphemeral && (
+          <div className="mb-5 p-4 bg-amber-50 border border-amber-200 rounded-2xl flex items-start gap-3 text-xs text-amber-900 shadow-sm">
+            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold">Temporary Serverless Storage Active (DATABASE_URL not set on Vercel)</p>
+              <p className="mt-0.5 leading-relaxed">
+                Businesses added from phone/laptop will reset on redeploy until you add a PostgreSQL{" "}
+                <code className="bg-amber-100 px-1 py-0.5 rounded font-mono">DATABASE_URL</code> (Neon / Supabase) in Vercel Environment Variables and redeploy.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Success Toast */}
+        {businessSuccess && (
+          <div className="mb-5 p-3.5 bg-emerald-50 border border-emerald-200 rounded-2xl flex items-center justify-between gap-3 text-xs text-emerald-900 shadow-sm">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span className="font-semibold">{businessSuccess}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setBusinessSuccess(null)}
+              className="text-emerald-700 hover:text-emerald-950 font-bold px-1"
+            >
+              &times;
+            </button>
+          </div>
+        )}
+
+        {/* Pending Approvals Alert Banner for Admin */}
+        {isAdmin && pendingCount > 0 && activeTab === "businesses" && (
+          <div className="mb-5 p-3.5 bg-amber-50 border border-amber-200 rounded-2xl flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900">
+            <div className="flex items-center gap-2">
+              <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>
+                <strong>{pendingCount}</strong> business submission(s) waiting for Admin approval.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setApprovalFilter("pending")}
+              className="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-lg transition"
+            >
+              Review Pending
+            </button>
+          </div>
+        )}
         {/* ========================================== */}
         {/* TAB 1: BUSINESSES VIEW */}
         {/* ========================================== */}
@@ -770,6 +947,26 @@ export default function DashboardPage() {
                     className="w-full px-3.5 py-2 pl-9 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition"
                   />
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                </div>
+
+                {/* Approval Filter Pills */}
+                <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold">
+                  {(["all", "pending", "approved", "rejected"] as const).map((statusKey) => (
+                    <button
+                      key={statusKey}
+                      type="button"
+                      onClick={() => setApprovalFilter(statusKey)}
+                      className={`px-2.5 py-1 rounded-lg capitalize transition ${
+                        approvalFilter === statusKey
+                          ? "bg-slate-900 text-white"
+                          : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                      }`}
+                    >
+                      {statusKey === "pending" && pendingCount > 0
+                        ? `Pending (${pendingCount})`
+                        : statusKey}
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -818,7 +1015,39 @@ export default function DashboardPage() {
                                     {b.subcategoryName}
                                   </span>
                                 )}
+                                {(b.approvalStatus || "approved") === "pending" && (
+                                  <span className="text-[10px] bg-amber-100 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-md font-bold">
+                                    Pending Admin Approval
+                                  </span>
+                                )}
+                                {b.approvalStatus === "rejected" && (
+                                  <span className="text-[10px] bg-red-100 text-red-700 border border-red-200 px-2 py-0.5 rounded-md font-bold">
+                                    Rejected
+                                  </span>
+                                )}
                               </div>
+                              {isAdmin && (b.approvalStatus === "pending" || b.approvalStatus === "rejected") && (
+                                <div className="flex items-center gap-2 mt-2" onClick={(e) => e.stopPropagation()}>
+                                  <button
+                                    type="button"
+                                    disabled={processingApprovalId === b.id}
+                                    onClick={() => handleApproveRejectBusiness(b.id, "approve")}
+                                    className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold rounded-lg transition disabled:opacity-50"
+                                  >
+                                    Approve &amp; Publish
+                                  </button>
+                                  {b.approvalStatus === "pending" && (
+                                    <button
+                                      type="button"
+                                      disabled={processingApprovalId === b.id}
+                                      onClick={() => handleApproveRejectBusiness(b.id, "reject")}
+                                      className="px-2.5 py-1 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-[10px] font-bold rounded-lg transition disabled:opacity-50"
+                                    >
+                                      Reject
+                                    </button>
+                                  )}
+                                </div>
+                              )}
                             </div>
                           </div>
 
@@ -857,21 +1086,49 @@ export default function DashboardPage() {
                   <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
                     <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-6">
                       <div>
-                        <h2 className="text-base font-bold text-slate-900">
-                          {selectedBusiness.name}
-                        </h2>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="text-base font-bold text-slate-900">
+                            {selectedBusiness.name}
+                          </h2>
+                          {(selectedBusiness.approvalStatus || "approved") === "approved" ? (
+                            <span className="text-[10px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-bold">
+                              Approved &amp; Live
+                            </span>
+                          ) : selectedBusiness.approvalStatus === "pending" ? (
+                            <span className="text-[10px] bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full font-bold">
+                              Pending Admin Approval
+                            </span>
+                          ) : (
+                            <span className="text-[10px] bg-red-100 text-red-700 px-2 py-0.5 rounded-full font-bold">
+                              Rejected
+                            </span>
+                          )}
+                        </div>
                         <p className="text-xs text-slate-500 mt-0.5">
                           Assigned to: <strong className="text-slate-700">{selectedBusiness.parentCategoryName || "Hospitality"} &gt; {selectedBusiness.subcategoryName || selectedBusiness.categoryName || "General Business"}</strong>
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleStartEditBusiness(selectedBusiness)}
-                        className="flex items-center gap-1 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition"
-                      >
-                        <Edit2 className="w-3.5 h-3.5" />
-                        Edit Profile
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {isAdmin && selectedBusiness.approvalStatus !== "approved" && (
+                          <button
+                            type="button"
+                            disabled={processingApprovalId === selectedBusiness.id}
+                            onClick={() => handleApproveRejectBusiness(selectedBusiness.id, "approve")}
+                            className="flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            Approve
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleStartEditBusiness(selectedBusiness)}
+                          className="flex items-center gap-1 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                          Edit Profile
+                        </button>
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
@@ -1126,18 +1383,29 @@ export default function DashboardPage() {
         {/* ========================================== */}
         {isAdmin && activeTab === "clients" && (
           <div className="space-y-4">
-            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-slate-900">
-                  Registered Client Accounts
+                  Registered Client &amp; Employee Accounts
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Clients who manage their own business profiles.
+                  Clients/employees can log in and submit businesses for Admin approval.
                 </p>
               </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setClientModalError(null);
+                  setIsClientModalOpen(true);
+                }}
+                className="flex items-center gap-1.5 px-3.5 py-2 bg-slate-900 text-white rounded-xl text-xs font-semibold hover:bg-slate-800 transition"
+              >
+                <UserPlus className="w-4 h-4" />
+                Add Client / Employee
+              </button>
             </div>
 
-            <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+            <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto shadow-sm">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider">
                   <tr>
@@ -1332,6 +1600,28 @@ export default function DashboardPage() {
                     Customers will scan and visit: <code className="text-slate-600">/r/{bizSlug || "slug"}</code>
                   </p>
                 </div>
+
+                {isAdmin && clients.length > 0 && (
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Assign to Client / Employee (Optional)
+                    </label>
+                    <select
+                      value={bizClientId}
+                      onChange={(e) => setBizClientId(e.target.value)}
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
+                    >
+                      <option value="">Admin Direct / Self-Managed</option>
+                      {clients
+                        .filter((c) => c.role === "client")
+                        .map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name} ({c.email})
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                )}
               </div>
             )}
 
@@ -1642,18 +1932,27 @@ export default function DashboardPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    id="bizActiveCheck"
-                    checked={bizIsActive}
-                    onChange={(e) => setBizIsActive(e.target.checked)}
-                    className="w-4 h-4 text-emerald-600 rounded"
-                  />
-                  <label htmlFor="bizActiveCheck" className="text-slate-700 font-semibold">
-                    Publish Business Profile immediately (Active on Public Website)
-                  </label>
-                </div>
+                {isAdmin ? (
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      id="bizActiveCheck"
+                      checked={bizIsActive}
+                      onChange={(e) => setBizIsActive(e.target.checked)}
+                      className="w-4 h-4 text-emerald-600 rounded"
+                    />
+                    <label htmlFor="bizActiveCheck" className="text-slate-700 font-semibold">
+                      Publish Business Profile immediately (Approved &amp; Active on Public Website)
+                    </label>
+                  </div>
+                ) : (
+                  <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 flex items-start gap-2">
+                    <Clock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <span>
+                      Note: New businesses submitted by clients/employees require <strong>Admin permission</strong> before appearing publicly.
+                    </span>
+                  </div>
+                )}
               </div>
             )}
 
@@ -1940,6 +2239,108 @@ export default function DashboardPage() {
                   className="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl shadow-md"
                 >
                   Save Subcategory
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ======================================================== */}
+      {/* ADMIN ADD CLIENT / EMPLOYEE MODAL */}
+      {/* ======================================================== */}
+      {isClientModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <h3 className="text-base font-bold text-slate-900">
+              Add Client / Employee Account
+            </h3>
+            <p className="text-xs text-slate-500">
+              Created clients/employees can log in from phone or laptop and submit businesses for Admin approval.
+            </p>
+
+            {clientModalError && (
+              <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700">
+                {clientModalError}
+              </div>
+            )}
+
+            <form onSubmit={handleCreateClientAccount} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Full Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={newClientName}
+                  onChange={(e) => setNewClientName(e.target.value)}
+                  placeholder="e.g. Rahul Verma"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Email Address *</label>
+                <input
+                  type="email"
+                  required
+                  value={newClientEmail}
+                  onChange={(e) => setNewClientEmail(e.target.value)}
+                  placeholder="employee@rmsolution.com"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Company / Branch</label>
+                  <input
+                    type="text"
+                    value={newClientCompany}
+                    onChange={(e) => setNewClientCompany(e.target.value)}
+                    placeholder="Optional"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Phone</label>
+                  <input
+                    type="text"
+                    value={newClientPhone}
+                    onChange={(e) => setNewClientPhone(e.target.value)}
+                    placeholder="+91 9876543210"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Password * (8+ chars, Uppercase, Lowercase, Number, Special)
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={newClientPassword}
+                  onChange={(e) => setNewClientPassword(e.target.value)}
+                  placeholder="e.g. Client@2026!"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setIsClientModalOpen(false)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingClient}
+                  className="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl shadow-md disabled:opacity-50"
+                >
+                  {savingClient ? "Creating..." : "Create Client"}
                 </button>
               </div>
             </form>

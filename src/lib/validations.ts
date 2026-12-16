@@ -150,6 +150,11 @@ export const ClientRegisterSchema = z.object({
   phone: z.string().trim().max(20).optional().or(z.literal("")),
 });
 
+export const ApprovalActionSchema = z.object({
+  action: z.enum(["approve", "reject"]),
+  reason: z.string().trim().max(300).optional().or(z.literal("")),
+});
+
 /**
  * Validates whether an origin/URL is permitted for generating public QR codes.
  * Disallows localhost, 127.0.0.1, private IPs, and non-HTTPS in production.
