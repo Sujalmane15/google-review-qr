@@ -51,7 +51,9 @@ export class PostgresStorageAdapter implements StorageAdapter {
     this.pool = new Pool({
       connectionString: cleanUrl,
       ssl: useSsl ? { rejectUnauthorized: false } : undefined,
-      max: 10,
+      max: 5,
+      idleTimeoutMillis: 10000,
+      connectionTimeoutMillis: 10000,
     });
   }
 
@@ -347,7 +349,33 @@ export class PostgresStorageAdapter implements StorageAdapter {
     data: Omit<ParentCategory, "id" | "createdAt" | "updatedAt"> & { id?: string }
   ): Promise<ParentCategory> {
     const id = data.id || `pcat-${crypto.randomUUID()}`;
+    const cleanSlug = data.slug.toLowerCase().trim();
     const now = new Date().toISOString();
+
+    if (data.id) {
+      const updateRes = await this.pool.query(
+        `UPDATE parent_categories
+         SET name = $2, slug = $3, icon = $4, description = $5, is_active = $6, display_order = $7, updated_at = $8
+         WHERE id = $1
+         RETURNING id, name, slug, icon, description, is_active as "isActive",
+                   display_order as "displayOrder",
+                   created_at as "createdAt", updated_at as "updatedAt";`,
+        [
+          id,
+          data.name.trim(),
+          cleanSlug,
+          data.icon || null,
+          data.description || null,
+          data.isActive ?? true,
+          data.displayOrder || 1,
+          now,
+        ]
+      );
+      if (updateRes.rows.length > 0) {
+        return { ...updateRes.rows[0], isActive: Boolean(updateRes.rows[0].isActive) };
+      }
+    }
+
     const query = `
       INSERT INTO parent_categories (id, name, slug, icon, description, is_active, display_order, created_at, updated_at)
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
@@ -365,7 +393,7 @@ export class PostgresStorageAdapter implements StorageAdapter {
     const res = await this.pool.query(query, [
       id,
       data.name.trim(),
-      data.slug.toLowerCase().trim(),
+      cleanSlug,
       data.icon || null,
       data.description || null,
       data.isActive ?? true,
@@ -452,7 +480,43 @@ export class PostgresStorageAdapter implements StorageAdapter {
     data: Omit<Subcategory, "id" | "createdAt" | "updatedAt"> & { id?: string }
   ): Promise<Subcategory> {
     const id = data.id || `sub-${crypto.randomUUID()}`;
+    const cleanSlug = data.slug.toLowerCase().trim();
     const now = new Date().toISOString();
+
+    if (data.id) {
+      const updateRes = await this.pool.query(
+        `UPDATE subcategories
+         SET parent_id = $2, name = $3, slug = $4, description = $5, review_question = $6,
+             services = $7, placeholder_text = $8, is_active = $9, display_order = $10, updated_at = $11
+         WHERE id = $1
+         RETURNING id, parent_id as "parentId", name, slug, description, review_question as "reviewQuestion",
+                   services, placeholder_text as "placeholderText", is_active as "isActive",
+                   display_order as "displayOrder",
+                   created_at as "createdAt", updated_at as "updatedAt";`,
+        [
+          id,
+          data.parentId,
+          data.name.trim(),
+          cleanSlug,
+          data.description || null,
+          data.reviewQuestion || null,
+          JSON.stringify(data.services || []),
+          JSON.stringify(data.placeholderText || null),
+          data.isActive ?? true,
+          data.displayOrder || 1,
+          now,
+        ]
+      );
+      if (updateRes.rows.length > 0) {
+        const r = updateRes.rows[0];
+        return {
+          ...r,
+          services: Array.isArray(r.services) ? r.services : JSON.parse(r.services || "[]"),
+          isActive: Boolean(r.isActive),
+        };
+      }
+    }
+
     const query = `
       INSERT INTO subcategories (id, parent_id, name, slug, description, review_question, services, placeholder_text, is_active, display_order, created_at, updated_at)
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)
@@ -475,7 +539,7 @@ export class PostgresStorageAdapter implements StorageAdapter {
       id,
       data.parentId,
       data.name.trim(),
-      data.slug.toLowerCase().trim(),
+      cleanSlug,
       data.description || null,
       data.reviewQuestion || null,
       JSON.stringify(data.services || []),
@@ -645,60 +709,6 @@ export class PostgresStorageAdapter implements StorageAdapter {
       }
     }
 
-    const query = `
-      INSERT INTO businesses (
-        id, client_id, client_name, name, slug,
-        parent_category_id, parent_category_name, subcategory_id, subcategory_name,
-        category_id, category_name, review_question, is_platform_provider,
-        google_review_url, logo_url,
-        description, accent_color, custom_services, status, is_active,
-        approval_status, approved_by, approved_at, rejection_reason,
-        contact_email, contact_phone, address, created_at, updated_at
-      )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $28)
-      ON CONFLICT (slug) DO UPDATE SET
-        name = EXCLUDED.name,
-        client_id = COALESCE(businesses.client_id, EXCLUDED.client_id),
-        client_name = COALESCE(businesses.client_name, EXCLUDED.client_name),
-        parent_category_id = EXCLUDED.parent_category_id,
-        parent_category_name = EXCLUDED.parent_category_name,
-        subcategory_id = EXCLUDED.subcategory_id,
-        subcategory_name = EXCLUDED.subcategory_name,
-        category_id = EXCLUDED.category_id,
-        category_name = EXCLUDED.category_name,
-        review_question = EXCLUDED.review_question,
-        is_platform_provider = EXCLUDED.is_platform_provider,
-        google_review_url = EXCLUDED.google_review_url,
-        logo_url = EXCLUDED.logo_url,
-        description = EXCLUDED.description,
-        accent_color = EXCLUDED.accent_color,
-        custom_services = EXCLUDED.custom_services,
-        status = EXCLUDED.status,
-        is_active = EXCLUDED.is_active,
-        approval_status = EXCLUDED.approval_status,
-        approved_by = COALESCE(EXCLUDED.approved_by, businesses.approved_by),
-        approved_at = COALESCE(EXCLUDED.approved_at, businesses.approved_at),
-        rejection_reason = EXCLUDED.rejection_reason,
-        contact_email = EXCLUDED.contact_email,
-        contact_phone = EXCLUDED.contact_phone,
-        address = EXCLUDED.address,
-        updated_at = EXCLUDED.updated_at
-      RETURNING id, client_id as "clientId", client_name as "clientName",
-                name, slug, parent_category_id as "parentCategoryId",
-                parent_category_name as "parentCategoryName",
-                subcategory_id as "subcategoryId", subcategory_name as "subcategoryName",
-                category_id as "categoryId", category_name as "categoryName",
-                review_question as "reviewQuestion", is_platform_provider as "isPlatformProvider",
-                google_review_url as "googleReviewUrl", logo_url as "logoUrl",
-                description, accent_color as "accentColor", custom_services as "customServices",
-                status, is_active as "isActive",
-                approval_status as "approvalStatus", approved_by as "approvedBy",
-                approved_at as "approvedAt", rejection_reason as "rejectionReason",
-                contact_email as "contactEmail",
-                contact_phone as "contactPhone", address,
-                created_at as "createdAt", updated_at as "updatedAt";
-    `;
-
     const values = [
       id,
       data.clientId || userId,
@@ -730,8 +740,119 @@ export class PostgresStorageAdapter implements StorageAdapter {
       now,
     ];
 
-    const res = await this.pool.query(query, values);
-    const saved = this.mapBusinessRow(res.rows[0]);
+    let savedRow: Record<string, unknown> | undefined;
+
+    if (data.id) {
+      const updateQuery = `
+        UPDATE businesses SET
+          client_id = COALESCE(businesses.client_id, $2),
+          client_name = COALESCE(businesses.client_name, $3),
+          name = $4,
+          slug = $5,
+          parent_category_id = $6,
+          parent_category_name = $7,
+          subcategory_id = $8,
+          subcategory_name = $9,
+          category_id = $10,
+          category_name = $11,
+          review_question = $12,
+          is_platform_provider = $13,
+          google_review_url = $14,
+          logo_url = $15,
+          description = $16,
+          accent_color = $17,
+          custom_services = $18,
+          status = $19,
+          is_active = $20,
+          approval_status = $21,
+          approved_by = COALESCE($22, businesses.approved_by),
+          approved_at = COALESCE($23, businesses.approved_at),
+          rejection_reason = $24,
+          contact_email = $25,
+          contact_phone = $26,
+          address = $27,
+          updated_at = $28
+        WHERE id = $1
+        RETURNING id, client_id as "clientId", client_name as "clientName",
+                  name, slug, parent_category_id as "parentCategoryId",
+                  parent_category_name as "parentCategoryName",
+                  subcategory_id as "subcategoryId", subcategory_name as "subcategoryName",
+                  category_id as "categoryId", category_name as "categoryName",
+                  review_question as "reviewQuestion", is_platform_provider as "isPlatformProvider",
+                  google_review_url as "googleReviewUrl", logo_url as "logoUrl",
+                  description, accent_color as "accentColor", custom_services as "customServices",
+                  status, is_active as "isActive",
+                  approval_status as "approvalStatus", approved_by as "approvedBy",
+                  approved_at as "approvedAt", rejection_reason as "rejectionReason",
+                  contact_email as "contactEmail",
+                  contact_phone as "contactPhone", address,
+                  created_at as "createdAt", updated_at as "updatedAt";
+      `;
+      const updateRes = await this.pool.query(updateQuery, values);
+      if (updateRes.rows.length > 0) {
+        savedRow = updateRes.rows[0];
+      }
+    }
+
+    if (!savedRow) {
+      const insertQuery = `
+        INSERT INTO businesses (
+          id, client_id, client_name, name, slug,
+          parent_category_id, parent_category_name, subcategory_id, subcategory_name,
+          category_id, category_name, review_question, is_platform_provider,
+          google_review_url, logo_url,
+          description, accent_color, custom_services, status, is_active,
+          approval_status, approved_by, approved_at, rejection_reason,
+          contact_email, contact_phone, address, created_at, updated_at
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $28)
+        ON CONFLICT (slug) DO UPDATE SET
+          name = EXCLUDED.name,
+          client_id = COALESCE(businesses.client_id, EXCLUDED.client_id),
+          client_name = COALESCE(businesses.client_name, EXCLUDED.client_name),
+          parent_category_id = EXCLUDED.parent_category_id,
+          parent_category_name = EXCLUDED.parent_category_name,
+          subcategory_id = EXCLUDED.subcategory_id,
+          subcategory_name = EXCLUDED.subcategory_name,
+          category_id = EXCLUDED.category_id,
+          category_name = EXCLUDED.category_name,
+          review_question = EXCLUDED.review_question,
+          is_platform_provider = EXCLUDED.is_platform_provider,
+          google_review_url = EXCLUDED.google_review_url,
+          logo_url = EXCLUDED.logo_url,
+          description = EXCLUDED.description,
+          accent_color = EXCLUDED.accent_color,
+          custom_services = EXCLUDED.custom_services,
+          status = EXCLUDED.status,
+          is_active = EXCLUDED.is_active,
+          approval_status = EXCLUDED.approval_status,
+          approved_by = COALESCE(EXCLUDED.approved_by, businesses.approved_by),
+          approved_at = COALESCE(EXCLUDED.approved_at, businesses.approved_at),
+          rejection_reason = EXCLUDED.rejection_reason,
+          contact_email = EXCLUDED.contact_email,
+          contact_phone = EXCLUDED.contact_phone,
+          address = EXCLUDED.address,
+          updated_at = EXCLUDED.updated_at
+        RETURNING id, client_id as "clientId", client_name as "clientName",
+                  name, slug, parent_category_id as "parentCategoryId",
+                  parent_category_name as "parentCategoryName",
+                  subcategory_id as "subcategoryId", subcategory_name as "subcategoryName",
+                  category_id as "categoryId", category_name as "categoryName",
+                  review_question as "reviewQuestion", is_platform_provider as "isPlatformProvider",
+                  google_review_url as "googleReviewUrl", logo_url as "logoUrl",
+                  description, accent_color as "accentColor", custom_services as "customServices",
+                  status, is_active as "isActive",
+                  approval_status as "approvalStatus", approved_by as "approvedBy",
+                  approved_at as "approvedAt", rejection_reason as "rejectionReason",
+                  contact_email as "contactEmail",
+                  contact_phone as "contactPhone", address,
+                  created_at as "createdAt", updated_at as "updatedAt";
+      `;
+      const insertRes = await this.pool.query(insertQuery, values);
+      savedRow = insertRes.rows[0];
+    }
+
+    const saved = this.mapBusinessRow(savedRow!);
 
     if (recordAudit) {
       await this.addAuditLogRaw({
