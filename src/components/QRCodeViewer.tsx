@@ -90,7 +90,7 @@ export function QRCodeViewer({
   };
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col items-center text-center">
+    <div className="w-full min-w-0 bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-sm flex flex-col items-center text-center">
       <div className="w-full flex items-center justify-between gap-2 mb-4">
         <h3 className="font-semibold text-slate-900 text-lg">Public Review QR</h3>
         {isReadyForProduction ? (

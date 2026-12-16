@@ -1109,7 +1109,7 @@ export default function DashboardPage() {
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
-                        {isAdmin && selectedBusiness.approvalStatus !== "approved" && (
+                        {isAdmin && (selectedBusiness.approvalStatus || "approved") !== "approved" && (
                           <button
                             type="button"
                             disabled={processingApprovalId === selectedBusiness.id}
@@ -1131,8 +1131,8 @@ export default function DashboardPage() {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
-                      <div className="flex flex-col items-center">
+                    <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
+                      <div className="flex flex-col items-center w-full min-w-0">
                         {(() => {
                           const qrResult = getCanonicalPublicReviewUrl(selectedBusiness.slug, origin);
                           return (
@@ -1148,7 +1148,7 @@ export default function DashboardPage() {
                         })()}
                       </div>
 
-                      <div className="space-y-4 text-xs">
+                      <div className="space-y-4 text-xs w-full min-w-0">
                         <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200/80 space-y-1">
                           <span className="font-semibold text-slate-500 uppercase tracking-wider text-[10px]">
                             Public Review URL
