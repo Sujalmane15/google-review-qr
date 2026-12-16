@@ -59,6 +59,30 @@ export const GoogleReviewUrlSchema = z
     { message: "Review URL must be a valid HTTPS URL" }
   );
 
+export const LogoUrlSchema = z
+  .string()
+  .trim()
+  .refine(
+    (val) => {
+      if (!val) return true;
+      if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(val)) {
+        return val.length <= 500_000;
+      }
+      try {
+        const parsed = new URL(val);
+        return parsed.protocol === "https:" || parsed.protocol === "http:";
+      } catch {
+        return false;
+      }
+    },
+    {
+      message:
+        "Must be a valid https:// image URL or an uploaded PNG/JPG/WebP image (max 350 KB). Do not type a local filename directly.",
+    }
+  )
+  .optional()
+  .or(z.literal(""));
+
 export const BusinessInputSchema = z.object({
   id: z.string().optional(),
   clientId: z.string().optional(),
@@ -78,7 +102,7 @@ export const BusinessInputSchema = z.object({
   categoryId: z.string().trim().optional().or(z.literal("")),
   categoryName: z.string().trim().max(100).optional().or(z.literal("")),
   googleReviewUrl: GoogleReviewUrlSchema,
-  logoUrl: z.string().trim().url("Must be a valid URL").optional().or(z.literal("")),
+  logoUrl: LogoUrlSchema,
   description: z.string().trim().max(350, "Description cannot exceed 350 characters").optional().or(z.literal("")),
   accentColor: z
     .string()

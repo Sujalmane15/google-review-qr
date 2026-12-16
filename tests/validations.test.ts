@@ -60,6 +60,32 @@ describe("Validations & Security", () => {
         expect(result.success).toBe(false);
       });
     });
+
+    it("should accept uploaded base64 image data URLs and https URLs for logoUrl, while rejecting bare filenames", () => {
+      const validDataUrl = BusinessInputSchema.safeParse({
+        name: "Urban Smart Supermarket",
+        slug: "urban-smart-supermarket",
+        googleReviewUrl: "https://g.page/r/test/review",
+        logoUrl: "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+      });
+      expect(validDataUrl.success).toBe(true);
+
+      const validHttpsUrl = BusinessInputSchema.safeParse({
+        name: "Urban Smart Supermarket",
+        slug: "urban-smart-supermarket",
+        googleReviewUrl: "https://g.page/r/test/review",
+        logoUrl: "https://example.com/logo.png",
+      });
+      expect(validHttpsUrl.success).toBe(true);
+
+      const invalidFilename = BusinessInputSchema.safeParse({
+        name: "Urban Smart Supermarket",
+        slug: "urban-smart-supermarket",
+        googleReviewUrl: "https://g.page/r/test/review",
+        logoUrl: "IMG-20261108-WA0011.jpg",
+      });
+      expect(invalidFilename.success).toBe(false);
+    });
   });
 
   describe("ReviewSuggestionSchema", () => {

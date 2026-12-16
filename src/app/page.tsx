@@ -1,3 +1,4 @@
+/* eslint-disable @next/next/no-img-element */
 "use client";
 
 import React, { useState, useEffect } from "react";
@@ -167,12 +168,20 @@ export default function HomePage() {
                 <div>
                   <div className="flex items-start justify-between gap-3 mb-3">
                     <div className="flex items-center gap-3">
-                      <div
-                        className="w-10 h-10 rounded-xl flex items-center justify-center text-white font-extrabold text-sm shrink-0 shadow-sm"
-                        style={{ backgroundColor: b.accentColor || "#16a34a" }}
-                      >
-                        {b.name.charAt(0).toUpperCase()}
-                      </div>
+                      {b.logoUrl ? (
+                        <img
+                          src={b.logoUrl}
+                          alt={b.name}
+                          className="w-10 h-10 rounded-xl object-cover shrink-0 shadow-sm border border-slate-100"
+                        />
+                      ) : (
+                        <div
+                          className="w-10 h-10 rounded-xl flex items-center justify-center text-white font-extrabold text-sm shrink-0 shadow-sm"
+                          style={{ backgroundColor: b.accentColor || "#16a34a" }}
+                        >
+                          {b.name.charAt(0).toUpperCase()}
+                        </div>
+                      )}
                       <div>
                         <h3 className="font-bold text-slate-900 text-base leading-tight">
                           {b.name}

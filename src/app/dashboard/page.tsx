@@ -1,3 +1,4 @@
+/* eslint-disable @next/next/no-img-element */
 "use client";
 
 import React, { useState, useEffect } from "react";
@@ -32,6 +33,8 @@ import {
   Clock,
   XCircle,
   UserPlus,
+  Upload,
+  Image as ImageIcon,
 } from "lucide-react";
 import {
   Business,
@@ -292,6 +295,48 @@ export default function DashboardPage() {
         .replace(/^-+|-+$/g, "");
       setBizSlug(generatedSlug);
     }
+  };
+
+  const handleLogoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/") || file.type === "image/svg+xml") {
+      setBusinessError("Please select a PNG, JPG, WebP, or GIF image file.");
+      return;
+    }
+
+    setBusinessError(null);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new window.Image();
+      img.onload = () => {
+        const maxSize = 256;
+        let width = img.width;
+        let height = img.height;
+        if (width > maxSize || height > maxSize) {
+          if (width >= height) {
+            height = Math.round((height * maxSize) / width);
+            width = maxSize;
+          } else {
+            width = Math.round((width * maxSize) / height);
+            height = maxSize;
+          }
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return;
+        ctx.drawImage(img, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL("image/webp", 0.85);
+        setBizLogoUrl(dataUrl.startsWith("data:image/") ? dataUrl : canvas.toDataURL("image/jpeg", 0.85));
+      };
+      img.onerror = () => {
+        setBusinessError("Could not read selected image. Please try another JPG or PNG file.");
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleParentCategoryChange = (parentId: string) => {
@@ -991,12 +1036,20 @@ export default function DashboardPage() {
                       >
                         <div className="flex items-start justify-between gap-3">
                           <div className="flex items-center gap-3">
-                            <div
-                              className="w-10 h-10 rounded-xl flex items-center justify-center text-white font-bold text-sm shadow-sm shrink-0"
-                              style={{ backgroundColor: b.accentColor || "#16a34a" }}
-                            >
-                              {b.name.charAt(0).toUpperCase()}
-                            </div>
+                            {b.logoUrl ? (
+                              <img
+                                src={b.logoUrl}
+                                alt={b.name}
+                                className="w-10 h-10 rounded-xl object-cover shadow-sm shrink-0 border border-slate-100"
+                              />
+                            ) : (
+                              <div
+                                className="w-10 h-10 rounded-xl flex items-center justify-center text-white font-bold text-sm shadow-sm shrink-0"
+                                style={{ backgroundColor: b.accentColor || "#16a34a" }}
+                              >
+                                {b.name.charAt(0).toUpperCase()}
+                              </div>
+                            )}
                             <div>
                               <h3 className="text-sm font-bold text-slate-900 leading-tight">
                                 {b.name}
@@ -1811,17 +1864,81 @@ export default function DashboardPage() {
             {/* STEP 5: LOGO & BRAND COLOR */}
             {wizardStep === 5 && (
               <div className="space-y-4 text-xs">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Logo Image URL (Optional)
+                <div className="space-y-2.5">
+                  <label className="block font-semibold text-slate-700">
+                    Business Logo (Upload Image or Paste URL — Optional)
                   </label>
-                  <input
-                    type="url"
-                    value={bizLogoUrl}
-                    onChange={(e) => setBizLogoUrl(e.target.value)}
-                    placeholder="https://example.com/logo.png"
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 focus:bg-white transition"
-                  />
+
+                  {/* Preview + Upload Trigger */}
+                  <div className="flex items-center gap-4 p-3.5 bg-slate-50 border border-slate-200 rounded-2xl">
+                    {bizLogoUrl && (bizLogoUrl.startsWith("data:image/") || bizLogoUrl.startsWith("http")) ? (
+                      <img
+                        src={bizLogoUrl}
+                        alt="Logo preview"
+                        className="w-14 h-14 rounded-xl object-cover border border-slate-200 bg-white shrink-0"
+                      />
+                    ) : (
+                      <div
+                        className="w-14 h-14 rounded-xl flex items-center justify-center text-white font-extrabold text-lg shrink-0 shadow-sm"
+                        style={{ backgroundColor: bizAccentColor || "#16a34a" }}
+                      >
+                        {bizName ? bizName.charAt(0).toUpperCase() : <ImageIcon className="w-6 h-6" />}
+                      </div>
+                    )}
+
+                    <div className="flex-1 space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl cursor-pointer transition shadow-sm">
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>Upload Logo Photo</span>
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp,image/gif"
+                            onChange={handleLogoFileChange}
+                            className="hidden"
+                          />
+                        </label>
+                        {bizLogoUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setBizLogoUrl("")}
+                            className="px-2.5 py-2 bg-white hover:bg-red-50 text-red-600 border border-slate-200 rounded-xl font-semibold transition"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        Select any JPG / PNG / WebP image from your phone or computer (auto-optimized).
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Optional Direct URL Box */}
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Or Paste Direct Image URL (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={bizLogoUrl.startsWith("data:image/") ? "" : bizLogoUrl}
+                      onChange={(e) => setBizLogoUrl(e.target.value)}
+                      placeholder="https://example.com/logo.png"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm focus:ring-2 focus:ring-emerald-500 focus:bg-white transition"
+                    />
+                    {bizLogoUrl.startsWith("data:image/") && (
+                      <p className="text-[11px] text-emerald-700 font-semibold mt-1">
+                        ✓ Uploaded photo attached and ready to save!
+                      </p>
+                    )}
+                    {bizLogoUrl.trim() !== "" &&
+                      !bizLogoUrl.startsWith("data:image/") &&
+                      !/^https?:\/\//i.test(bizLogoUrl.trim()) && (
+                        <p className="text-[11px] text-red-600 font-medium mt-1">
+                          For local files like <code>{bizLogoUrl.trim()}</code>, use the <strong>Upload Logo Photo</strong> button above (or enter a full <code>https://...</code> URL).
+                        </p>
+                      )}
+                  </div>
                 </div>
 
                 <div>
@@ -1985,6 +2102,17 @@ export default function DashboardPage() {
                     }
                     if (wizardStep === 3 && !bizSubId) {
                       setBusinessError("Please select a business subcategory.");
+                      return;
+                    }
+                    if (
+                      wizardStep === 5 &&
+                      bizLogoUrl.trim() !== "" &&
+                      !bizLogoUrl.trim().startsWith("data:image/") &&
+                      !/^https?:\/\/.+/i.test(bizLogoUrl.trim())
+                    ) {
+                      setBusinessError(
+                        "Please use the 'Upload Logo Photo' button for local image files, or enter a valid https:// URL (or leave empty)."
+                      );
                       return;
                     }
                     if (wizardStep === 6 && !bizGoogleReviewUrl.trim()) {
